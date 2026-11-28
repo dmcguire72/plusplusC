@@ -136,6 +136,26 @@ if (XXC_BUILD_TEST)
             DEPENDS xxc_shfini_test USES_TERMINAL)
         add_dependencies(check check_shfini)
     endif()
+
+    xxc_add_test(class_test test/clsx.ppc)
+    if (XXC_TESTS_USES_SHARED AND (LINUX OR XXC_FREEBSD))
+        set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/test/clsmod.c" PROPERTIES LANGUAGE C)
+        add_library(clsmod SHARED "${CMAKE_CURRENT_SOURCE_DIR}/test/clsmod.c")
+        target_compile_definitions(clsmod PRIVATE XXC_USING_SHARED_LIB)
+        target_link_libraries(clsmod PRIVATE xxc::xxc_shared)
+        set_target_properties(clsmod PROPERTIES BUILD_RPATH "${CMAKE_BINARY_DIR}" INSTALL_RPATH "$ORIGIN")
+        xxc_freestanding_compile_options(clsmod PRIVATE)
+        xxc_freestanding_link_options(clsmod)
+        target_link_libraries(xxc_class_test PRIVATE clsmod)
+        add_custom_target(check_class_test
+            COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:xxc_class_test>
+                    "-DLIBS=$<TARGET_FILE:xxc_shared>|$<TARGET_FILE:minicrt_shared>|$<TARGET_FILE:clsmod>"
+                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckClassExports.cmake"
+            DEPENDS xxc_class_test USES_TERMINAL VERBATIM)
+        add_dependencies(check check_class_test)
+    else()
+        target_sources(xxc_class_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test/clsmod.c")
+    endif()
 endif()
 
 if (XXC_BUILD_DEMO)

@@ -1017,10 +1017,65 @@ static bool test_xxc_out_of_memory(void)
 }
 #endif
 
+static bool test_class_registry(void)
+{
+    // every class registers itself by name at load, before main
+    ASSERT(c_find_class("Counter") == &Counter__Class);
+    ASSERT(c_find_class("Other") == &Other__Class);
+    ASSERT(c_find_class("Job") != nullptr);
+    ASSERT(c_find_class("NoSuchClass") == nullptr);
+    ASSERT(c_find_class("Count") == nullptr);
+    ASSERT(c_find_class("") == nullptr);
+    ASSERT(c_find_class(nullptr) == nullptr);
+
+    // library classes are found by name too, and a class's parent is resolved
+    // through the registry rather than through a symbol
+    const Class *job = c_find_class("Job");
+    const Class *runnable = c_find_class("Runnable");
+    ASSERT(runnable != nullptr);
+    ASSERT_STR_EQ(job->name, "Job");
+    c_init_class(job);
+    ASSERT(job->parent == runnable);
+    ASSERT_STR_EQ(job->parent->name, "Runnable");
+    ASSERT(job->size == sizeof(Job));
+
+    Job *j = NEW(Job);
+    ASSERT(j != nullptr);
+    ASSERT(c_class(j) == job);
+    ASSERT(IS_A(j, Job) && IS_A(j, Runnable) && !IS_A(j, Counter));
+    REMOVE(j);
+
+    // registering is idempotent
+    c_register_class(&Counter__Class);
+    c_register_class(&Counter__Class);
+    c_register_class(nullptr);
+    ASSERT(c_find_class("Counter") == &Counter__Class);
+
+    // the same class defined a second time (say a static copy next to a DLL):
+    // the first registration stays canonical, and identity is the name
+    Class dup = Counter__Class;
+    dup.registry_next = nullptr;
+    c_register_class(&dup);
+    ASSERT(c_find_class("Counter") == &Counter__Class);
+
+    Counter *c = NEW(Counter);
+    ASSERT(c != nullptr);
+    ASSERT(c_is_a(c, &dup));
+    ASSERT(c_is_a(c, &Counter__Class));
+    ASSERT(!c_is_a(c, &Other__Class));
+    REMOVE(c);
+
+    // c_resolve_class is c_find_class plus a link anchor
+    ASSERT(c_resolve_class("Counter", (C_Constructor)Counter__ctor) == &Counter__Class);
+    ASSERT(c_resolve_class("NoSuchClass", nullptr) == nullptr);
+    return true;
+}
+
 static void run_xxc_tests(void)
 {
 
     RUN_TEST(test_class_runtime);
+    RUN_TEST(test_class_registry);
     RUN_TEST(test_stream_base_class);
     RUN_TEST(test_stream_print_helpers);
     RUN_TEST(test_memstream_edge_cases);

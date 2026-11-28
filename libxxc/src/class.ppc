@@ -1,0 +1,94 @@
+// ++C Runtime Library (xxCRT)
+// Copyright 2026 Daniel McGuire
+// Licensed under the MIT License
+
+#include <class.pph>
+#include <crt_lock.h>
+#include <atexit.h>
+#include <cio.h>
+#include <str.h>
+
+#define XXC_CLASS_BUCKETS 64u
+
+static Class     *g_class_buckets[XXC_CLASS_BUCKETS];
+static crt_lock_t g_class_lock = CRT_LOCK_INIT;
+
+static C_Constructor volatile g_class_anchor;
+
+static u32 class_bucket(const char *name)
+{
+    u32 h = 2166136261u;
+    for (; *name; name++)
+        h = (h ^ (u8)*name) * 16777619u;
+    return h & (XXC_CLASS_BUCKETS - 1u);
+}
+
+/* GCOV_EXCL_START */
+static XXC_NORETURN void class_collision(const Class *cls)
+{
+    print("xxc: class name collision: '", SIOERR);
+    print(cls->name, SIOERR);
+    print("' is defined twice with different sizes\n", SIOERR);
+    _exit(127);
+}
+/* GCOV_EXCL_STOP */
+
+void c_register_class(Class *cls)
+{
+    bool clash = false;
+    u32 b;
+
+    if (cls == nullptr || cls->name == nullptr)
+        return;
+
+    b = class_bucket(cls->name);
+
+    __crt_lock_acquire(&g_class_lock);
+    for (Class *c = g_class_buckets[b]; c != nullptr; c = c->registry_next)
+    {
+        if (c == cls)
+        {
+            __crt_lock_release(&g_class_lock);
+            return;
+        }
+        if (strcmp(c->name, cls->name) == 0)
+        {
+            clash = c->size != cls->size;
+            __crt_lock_release(&g_class_lock);
+            if (clash) /* GCOV_EXCL_LINE */
+                class_collision(cls);
+            return;
+        }
+    }
+    cls->registry_next = g_class_buckets[b];
+    g_class_buckets[b] = cls;
+    __crt_lock_release(&g_class_lock);
+}
+
+const Class *c_find_class(const char *name)
+{
+    const Class *found = nullptr;
+
+    if (name == nullptr)
+        return nullptr;
+
+    u32 b = class_bucket(name);
+
+    __crt_lock_acquire(&g_class_lock);
+    for (const Class *c = g_class_buckets[b]; c != nullptr; c = c->registry_next)
+    {
+        if (strcmp(c->name, name) == 0)
+        {
+            found = c;
+            break;
+        }
+    }
+    __crt_lock_release(&g_class_lock);
+    return found;
+}
+
+const Class *c_resolve_class(const char *name, C_Constructor anchor)
+{
+    g_class_anchor = anchor;
+    return c_find_class(name);
+}

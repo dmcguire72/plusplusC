@@ -1,5 +1,6 @@
 if (NOT TARGET xxc)
     set(XXC_SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/class.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/app.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/argparse.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/stream.ppc

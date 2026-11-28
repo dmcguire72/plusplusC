@@ -1,0 +1,57 @@
+// ++C Runtime Library
+// Copyright 2026 Daniel McGuire
+// Licensed under the MIT License
+
+#include <def.h>
+#include <parr.h>
+#include <cio.h>
+#include <str.h>
+#include <class.pph>
+#include <mems.pph>
+#include "clsmod.h"
+
+#define CHECK(cond) \
+    do { \
+        if (!(cond)) \
+        { \
+            printf("class_test FAIL: %s (line %d)\n", #cond, __LINE__); \
+            return 1; \
+        } \
+    } while (0)
+
+int program(parr_t csArgs)
+{
+    (void)csArgs;
+
+    ModChild *o = NEW(ModChild);
+    CHECK(o != nullptr);
+    CHECK(o->extra == 35 && o->base.id == 7);
+
+    ModBase *b = (ModBase *)o;
+    CHECK(CALL(b, ident) == 42);
+
+    ModBase *plain = NEW(ModBase);
+    CHECK(plain != nullptr && CALL(plain, ident) == 7);
+    CHECK(IS_A(o, ModChild) && IS_A(o, ModBase));
+    CHECK(!IS_A(plain, ModChild));
+    CHECK(AS(ModBase, o) == b);
+    CHECK(AS(ModChild, plain) == nullptr);
+
+    const Class *cc = c_class(o);
+    CHECK(cc != nullptr && strcmp(cc->name, "ModChild") == 0);
+    CHECK(cc == c_find_class("ModChild"));
+    CHECK(cc->size == sizeof(ModChild));
+    CHECK(cc->parent == c_find_class("ModBase"));
+    CHECK(c_class(plain) == c_find_class("ModBase"));
+    CHECK(c_find_class("ModNothing") == nullptr);
+
+    MemoryStream *ms = NEW(MemoryStream);
+    CHECK(ms != nullptr);
+    CHECK(IS_A(ms, MemoryStream) && IS_A(ms, Stream));
+    CHECK(c_class(ms)->parent == c_find_class("Stream"));
+
+    REMOVE(ms);
+    REMOVE(plain);
+    REMOVE(o);
+    return 0;
+}

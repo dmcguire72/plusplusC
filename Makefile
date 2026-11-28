@@ -130,6 +130,39 @@ SHFINI_TEST =
 SHFINI_CHECK = true
 endif
 
+CLASS_TEST = $(BUILD)/class_test
+
+ifeq ($(USE_SHARED),1)
+$(BUILD)/libclsmod.so: test/clsmod.c test/clsmod.h $(LIBXXC_SO) $(LIBMINICRT_SO) $(EXEC_STAMP)
+	@echo "  LD      $@"
+	$(Q)$(CC) $(CFLAGS_ALL) $(EXEC_DEFS) -shared -o $@ $< -L$(BUILD) -lxxc -lminicrt $(LDFLAGS_BASE) $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
+
+$(CLASS_TEST): test/clsx.ppc test/clsmod.h $(CRT0_OBJ) $(BUILD)/libclsmod.so $(LIBMINICRT_SO) $(LIBXXC_SO) $(EXEC_STAMP)
+	@mkdir -p $(BUILD)/prog
+	@echo "  LINK    $@"
+	$(Q)$(CC) $(CFLAGS_ALL) $(EXEC_DEFS) -x c -c $< -o $(BUILD)/prog/clsx.o
+	$(Q)$(CC) $(EXEC_LINK) -o $@ $(BUILD)/prog/clsx.o $(CRT0_OBJ) -L$(BUILD) -lclsmod -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
+
+# class descriptors are private to their module: none may reach a dynamic symbol table
+CLASS_CHECK = ./$(CLASS_TEST) && \
+	for lib in $(LIBXXC_SO) $(LIBMINICRT_SO) $(BUILD)/libclsmod.so; do \
+	    if nm -D --defined-only $$lib | grep -q '__Class$$'; then echo "FAIL: $$lib exports a class descriptor"; exit 1; fi; \
+	done; echo "class_test: classes resolved across modules, no descriptors exported"
+else
+$(BUILD)/prog/clsmod.o: test/clsmod.c test/clsmod.h $(EXEC_STAMP)
+	@mkdir -p $(dir $@)
+	@echo "  CC      $<"
+	$(Q)$(CC) $(CFLAGS_ALL) -c $< -o $@
+
+$(CLASS_TEST): test/clsx.ppc test/clsmod.h $(BUILD)/prog/clsmod.o $(CRT0_OBJ) $(EXEC_DEPS) $(EXEC_STAMP)
+	@mkdir -p $(BUILD)/prog
+	@echo "  LINK    $@"
+	$(Q)$(CC) $(CFLAGS_ALL) -x c -c $< -o $(BUILD)/prog/clsx.o
+	$(Q)$(CC) $(EXEC_LINK) -o $@ $(BUILD)/prog/clsx.o $(BUILD)/prog/clsmod.o $(CRT0_OBJ) $(EXEC_LIBS)
+
+CLASS_CHECK = ./$(CLASS_TEST) && echo "class_test: classes resolved across modules"
+endif
+
 .PHONY: all libs shared tests demo test check coverage install install-libs install-dev uninstall clean help
 .DEFAULT_GOAL := all
 
@@ -139,7 +172,7 @@ libs: $(LIBMINICRT_A) $(LIBXXC_A) $(CRT0_OBJ)
 
 shared: $(LIBMINICRT_SO) $(LIBXXC_SO)
 
-tests: $(addprefix $(BUILD)/,$(TESTS)) $(SHFINI_TEST)
+tests: $(addprefix $(BUILD)/,$(TESTS)) $(SHFINI_TEST) $(CLASS_TEST)
 
 demo: $(addprefix $(BUILD)/,$(DEMOS))
 
@@ -148,6 +181,7 @@ test check: tests
 	    echo "==> $$t"; ./$(BUILD)/$$t; \
 	done
 	$(Q)$(SHFINI_CHECK)
+	$(Q)$(CLASS_CHECK)
 
 coverage:
 	$(Q)$(MAKE) --no-print-directory COVERAGE=1 BUILD=build-cov tests

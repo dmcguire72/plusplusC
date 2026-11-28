@@ -9,6 +9,7 @@
 #include <alloc.h>
 #include <atexit.h>
 #include <cio.h>
+#include <str.h>
 
 typedef struct Class Class;
 
@@ -29,14 +30,22 @@ struct Class {
     C_Constructor constructor;
     C_Destructor destructor;
     void (*init)(void);
+
+    Class *registry_next;
 };
 
+#define XXC_PRIO_CLASSREG 101
+
+void c_register_class(Class *cls);
+
+const Class *c_find_class(const char *name);
+
+const Class *c_resolve_class(const char *name, C_Constructor anchor);
 
 static inline C_Header *c_header(void *object)
 {
     return ((C_Header *)object) - 1;
 }
-
 
 static inline const C_Header *c_header_const(const void *object)
 {
@@ -128,7 +137,7 @@ static inline int c_is_a(
     {
         c_init_class(current);
 
-        if (current == class)
+        if (current == class || strcmp(current->name, class->name) == 0)
             return 1;
 
         current = current->parent;
@@ -137,8 +146,33 @@ static inline int c_is_a(
     return 0;
 }
 
+#define XXC_CLASS_CACHE_DECL(Type) \
+    XXC_UNUSED static const Class *Type##__cref;
+
+#define XXC_CLASS_CACHE_SELF(Type) \
+    XXC_UNUSED static const Class *Type##__cref = &Type##__Class;
+
+static inline const Class *c_cached_class(
+    const Class **cache,
+    const char *name,
+    C_Constructor anchor)
+{
+    const Class *class = *cache;
+
+    if (class == nullptr)
+    {
+        class = c_resolve_class(name, anchor);
+        *cache = class;
+    }
+
+    return class;
+}
+
+#define XXC_CLASS_REF(Type) \
+    c_cached_class(&Type##__cref, #Type, (C_Constructor)Type##__ctor)
+
 #define AS(Type, object) \
-    (c_is_a((object), &Type##__Class) \
+    (c_is_a((object), XXC_CLASS_REF(Type)) \
         ? (Type *)(object) \
         : nullptr)
 
@@ -185,62 +219,36 @@ static inline int c_is_a(
 #define SUPER_DTOR(self, parent) \
     parent##__dctor(&(self)->base)
 
-#if defined(__clang__) && defined(_WIN32)
-#define XXC_CLASS_WARNINGS_PUSH() \
-    _Pragma("clang diagnostic push") \
-    _Pragma("clang diagnostic ignored \"-Winconsistent-dllimport\"") \
-    _Pragma("clang diagnostic ignored \"-Wdll-attribute-on-redeclaration\"") \
-    _Pragma("clang diagnostic ignored \"-Wignored-attributes\"")
-#define XXC_CLASS_WARNINGS_POP() \
-    _Pragma("clang diagnostic pop")
-#define XXC_CLASS_ROOT_TAIL() ; XXC_CLASS_WARNINGS_POP()
-#elif defined(_MSC_VER)
-#define XXC_CLASS_WARNINGS_PUSH() \
-    __pragma(warning(push)) \
-    __pragma(warning(disable: 4273))
-#define XXC_CLASS_WARNINGS_POP() \
-    __pragma(warning(pop))
-#define XXC_CLASS_ROOT_TAIL() ; XXC_CLASS_WARNINGS_POP()
-#else
-#define XXC_CLASS_WARNINGS_PUSH()
-#define XXC_CLASS_WARNINGS_POP()
-#define XXC_CLASS_ROOT_TAIL()
-#endif
-
-#if defined(_WIN32) && defined(__MINGW32__) && defined(XXC_USING_SHARED_LIB) && !defined(XXC_BUILDING_SHARED_LIB)
-    #define XXC_STR_(x) #x
-    #define XXC_STR(x)  XXC_STR_(x)
-    #define XXC_CLASS_IMPORT_SLOT(Type) \
-        extern Class Type##__Class_self __asm__(XXC_STR(__USER_LABEL_PREFIX__) #Type "__Class"); \
-        XXC_USED Class *const Type##__Class_imp \
-            __asm__("__imp_" XXC_STR(__USER_LABEL_PREFIX__) #Type "__Class") = &Type##__Class_self;
-#else
-    #define XXC_CLASS_IMPORT_SLOT(Type)
-#endif
+#define XXC_CLASS_REGISTER(Type) \
+    XXC_CONSTRUCTOR(Type##__Class_register, XXC_PRIO_CLASSREG) \
+    { \
+        c_register_class(&Type##__Class); \
+    }
 
 #define CLASS_INFO_ROOT(Type) \
-    XXC_CLASS_WARNINGS_PUSH() \
-    XXC_CLASS_IMPORT_SLOT(Type) \
-    XXC_DYN_EXPORT Class Type##__Class = { \
+    XXC_CLASS_CACHE_DECL(Type) \
+    static Class Type##__Class = { \
         .name = #Type, \
         .parent = nullptr, \
         .size = sizeof(Type), \
         .constructor = (C_Constructor)Type##__ctor, \
         .destructor = (C_Destructor)Type##__dctor, \
         .init = nullptr \
-    } XXC_CLASS_ROOT_TAIL()
+    }; \
+    XXC_CLASS_CACHE_SELF(Type) \
+    XXC_CLASS_REGISTER(Type)
 
 
 #define CLASS_INFO(Type, parent_type) \
-    XXC_CLASS_WARNINGS_PUSH() \
-    XXC_CLASS_DECL(parent_type) \
-    extern XXC_DYN_EXPORT Class Type##__Class; \
-    XXC_CLASS_IMPORT_SLOT(Type) \
+    XXC_CLASS_CACHE_DECL(Type) \
+    XXC_CLASS_CACHE_DECL(parent_type) \
+    CONSTRUCTOR(parent_type); \
+    static Class Type##__Class; \
     static void Type##__Class_init(void) { \
         if (Type##__Class.parent == nullptr) \
-            Type##__Class.parent = &parent_type##__Class; \
+            Type##__Class.parent = XXC_CLASS_REF(parent_type); \
     } \
-    XXC_DYN_EXPORT Class Type##__Class = { \
+    static Class Type##__Class = { \
         .name = #Type, \
         .parent = nullptr, \
         .size = sizeof(Type), \
@@ -248,10 +256,11 @@ static inline int c_is_a(
         .destructor = (C_Destructor)Type##__dctor, \
         .init = Type##__Class_init \
     }; \
-    XXC_CLASS_WARNINGS_POP()
+    XXC_CLASS_CACHE_SELF(Type) \
+    XXC_CLASS_REGISTER(Type)
 
 #define NEW(Type) \
-    ((Type *)c_new(&Type##__Class))
+    ((Type *)c_new(XXC_CLASS_REF(Type)))
 
 
 #define REMOVE(object) \
@@ -276,7 +285,7 @@ static inline int c_is_a(
 #endif
 
 #define IS_A(object, Type) \
-    c_is_a((object), &Type##__Class)
+    c_is_a((object), XXC_CLASS_REF(Type))
 
 #define CALL(object, method, ...) \
     ((object)->method((void *)(object), ##__VA_ARGS__))
@@ -295,24 +304,10 @@ static inline int c_is_a(
 #define METHOD_LINK(...) \
     SELECT_METHOD_LINK(__VA_ARGS__, METHOD_LINK_3, METHOD_LINK_2)(__VA_ARGS__)
 
-#if defined(_WIN32)
-    #if defined(XXC_BUILDING_SHARED_LIB)
-        #define XXC_CLASS_DECL(Type) extern XXC_DYN_EXPORT Class Type##__Class;
-    #elif defined(XXC_USING_SHARED_LIB)
-        #define XXC_CLASS_DECL(Type) extern XXC_DYN_IMPORT Class Type##__Class;
-    #else
-        #define XXC_CLASS_DECL(Type) extern Class Type##__Class;
-    #endif
-#else
-    #define XXC_CLASS_DECL(Type) extern Class Type##__Class;
-#endif
-
 #define CLASS_EXPORT(Type) \
-    XXC_CLASS_WARNINGS_PUSH() \
-    XXC_CLASS_DECL(Type) \
+    XXC_CLASS_CACHE_DECL(Type) \
     CONSTRUCTOR(Type); \
-    DECONSTRUCTOR(Type); \
-    XXC_CLASS_WARNINGS_POP()
+    DECONSTRUCTOR(Type)
 
 #define METHOD_DECL(Type, method) \
     __CMETHOD_FMT(Type, method)
