@@ -77,7 +77,7 @@ IMPLEMENT(Application, void, print_help, (void *self))
     Application *this = (Application *)self;
 
     CALL(cout(), fprintf, "Usage: %s [OPTIONS...]\n", this->program.data ? this->program.data : "app");
-    CALL(cout(), fprintln, "OPTIONS:");
+    CALL(cout(), fputs, "OPTIONS:");
     CALL(this->args, print_flags);
 }
 

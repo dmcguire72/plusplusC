@@ -106,8 +106,8 @@ static bool test_stream_base_class(void)
 
     ASSERT(CALL(s, fprint, "abc") == -1);
     ASSERT(CALL(s, fprint, nullptr) == 0);
-    ASSERT(CALL(s, fprintln, "abc") == -1);
-    ASSERT(CALL(s, fprintln, nullptr) == -1);
+    ASSERT(CALL(s, fputs, "abc") == -1);
+    ASSERT(CALL(s, fputs, nullptr) == -1);
     ASSERT(CALL(s, fprintf, "%d", 12345) == 5);
     REMOVE(s);
     return true;
@@ -121,8 +121,8 @@ static bool test_stream_print_helpers(void)
 
     ASSERT(CALL(s, fprint, "ab") == 2);
     ASSERT(CALL(s, fprint, nullptr) == 0);
-    ASSERT(CALL(s, fprintln, "cd") == 3);
-    ASSERT(CALL(s, fprintln, nullptr) == 1);
+    ASSERT(CALL(s, fputs, "cd") == 3);
+    ASSERT(CALL(s, fputs, nullptr) == 1);
     ASSERT(CALL(s, fprintf, "<%d>", 7) == 3);
     ASSERT(stream_vprintf(s, "[%s]", "v") == 3);
 
@@ -136,7 +136,7 @@ static bool test_stream_print_helpers(void)
     big[2999] = '\0';
 
     CALL(s, close);
-    ASSERT(CALL(s, fprintln, big) == 3000);
+    ASSERT(CALL(s, fputs, big) == 3000);
     ASSERT(CALL(s, fprintf, "%s", big) == 2999);
     ASSERT(stream_vprintf(s, "%s", big) == 2999);
     ASSERT(ms->size == 3000 + 2999 + 2999);
@@ -285,7 +285,7 @@ static bool test_filestream_modes(void)
     Stream *w = fopen_str(TMP_A, "w");
     ASSERT(w != nullptr);
     ASSERT(fwrite(w, "hello\n") == 6);
-    ASSERT(CALL(w, fprintln, "world") == 6);
+    ASSERT(CALL(w, fputs, "world") == 6);
     ASSERT(CALL(w, fprintf, "%d-%s\n", 7, "x") == 4);
     ASSERT(CALL(w, read, buf, 4) < 0);
     ASSERT(CALL(w, tell) == 16);
@@ -992,7 +992,7 @@ static int child_xxc_out_of_memory(void *arg)
     {
         static char big[2048];
         memset(big, 'x', sizeof(big) - 1);
-        if (CALL(AS(Stream, ms), fprintln, big) != -1) return 35;
+        if (CALL(AS(Stream, ms), fputs, big) != -1) return 35;
     }
 
     if (!oom_free_one(&held, fr_usable))          return 40;

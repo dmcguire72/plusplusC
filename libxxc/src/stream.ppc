@@ -18,8 +18,9 @@ CONSTRUCTOR(Stream)
     METHOD_LINK(Stream, eof);
     METHOD_LINK(Stream, close);
 
+    METHOD_LINK(Stream, fputs);
+    METHOD_LINK(Stream, fputc);
     METHOD_LINK(Stream, fprint);
-    METHOD_LINK(Stream, fprintln);
     METHOD_LINK(Stream, fvprintf);
     METHOD_LINK(Stream, fprintf);
 }
@@ -82,7 +83,15 @@ IMPLEMENT(Stream, i64, fprint, (void *self, const char *str))
     return this->write(self, str, strlen(str));
 }
 
-IMPLEMENT(Stream, i64, fprintln, (void *self, const char *str))
+IMPLEMENT(Stream, i64, fputc, (void *self, const int c))
+{
+    Stream *this = (Stream *)self;
+    const char buf[2] = {c, '\0'};
+    const char *str = buf;
+    return this->write(self, str, 1);
+}
+
+IMPLEMENT(Stream, i64, fputs, (void *self, const char *str))
 {
     Stream *this = (Stream *)self;
     

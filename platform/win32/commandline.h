@@ -185,4 +185,11 @@ static inline void FreeArgvA(int argc, char** argv)
     free(argv);
 }
 
+#ifdef FREE_ARGS_CALLBACK
+static void FREE_ARGS_CALLBACK(void)
+{
+    FreeArgvA(argc, argv);
+}
+#endif
+
 #endif

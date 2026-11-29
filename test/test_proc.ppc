@@ -595,7 +595,7 @@ static bool test_processstream_pipe(void)
     ASSERT(IS_A(r, ProcessStream) && IS_A(w, Stream));
 
     ASSERT(CALL(w, fprintf, "%s-%d", "abc", 12) == 6);
-    ASSERT(CALL(w, fprintln, "!") == 2);
+    ASSERT(CALL(w, fputs, "!") == 2);
 
     char buf[32];
     ASSERT(CALL(r, read, buf, sizeof(buf)) == 8);

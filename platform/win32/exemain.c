@@ -14,6 +14,11 @@
 #endif
 
 #include <def.h>
+#include "winmain.h"
+
+int argc = 0;
+char **argv = nullptr;
+#define FREE_ARGS_CALLBACK freeArgs
 #include "commandline.h"
 
 extern void exit(int status);
@@ -21,29 +26,12 @@ typedef void (*atexit_func_t)(void);
 extern int atexit(atexit_func_t func);
 extern void __xxc_ssp_init(void);
 
-int argc = 0;
-char **argv = nullptr;
-
 volatile int _fltused = 0;
 
 #ifdef XXC_WIN32_WINDOWED
 extern void pluspluscBoot(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);
 
-static inline int GetWinMainShowCmd(void)
-{
-    STARTUPINFOA startup = {};
-
-    startup.cb = sizeof(startup);
-
-    GetStartupInfoA(&startup);
-
-    if (startup.dwFlags & STARTF_USESHOWWINDOW)
-        return (int)startup.wShowWindow;
-
-    return SW_SHOWDEFAULT;
-}
-
-XXC_NORETURN void XXC_EXE_ENTRY(void)
+XXC_NORETURN void WinMainCRTStartup(void)
 {
     __xxc_ssp_init();
 
@@ -61,12 +49,7 @@ XXC_NORETURN void XXC_EXE_ENTRY(void)
 #else
 extern void pluspluscBoot(int argc, char **argv);
 
-static void freeArgs(void)
-{
-    FreeArgvA(argc, argv);
-}
-
-XXC_NORETURN void XXC_EXE_ENTRY(void)
+XXC_NORETURN void mainCRTStartup(void)
 {
     __xxc_ssp_init();
 
