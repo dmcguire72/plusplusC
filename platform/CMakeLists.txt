@@ -27,8 +27,7 @@ if (LINUX AND NOT TARGET sys_linux)
     add_library(sys_linux OBJECT 
         linux/syscall.c 
         shared/tls.c 
-        ${ARCH_SRCS} 
-        shared/alloc.c
+        ${ARCH_SRCS}
     )
 
     target_include_directories(sys_linux PUBLIC
@@ -37,7 +36,6 @@ if (LINUX AND NOT TARGET sys_linux)
 
     target_include_directories(sys_linux PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../libminicrt/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/../libminicrt/internal
     )
 
     xxc_freestanding_compile_options(sys_linux PRIVATE)
@@ -71,7 +69,6 @@ elseif (XXC_FREEBSD AND NOT TARGET sys_freebsd)
         freebsd/syscall_${CMAKE_SYSTEM_PROCESSOR_NORM}.s
         freebsd/thread_${CMAKE_SYSTEM_PROCESSOR_NORM}.s
         shared/tls.c
-        shared/alloc.c
     )
 
     target_include_directories(sys_freebsd PUBLIC
@@ -80,7 +77,6 @@ elseif (XXC_FREEBSD AND NOT TARGET sys_freebsd)
 
     target_include_directories(sys_freebsd PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../libminicrt/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/../libminicrt/internal
     )
 
     xxc_freestanding_compile_options(sys_freebsd PRIVATE)
@@ -109,7 +105,6 @@ elseif (WIN32 AND NOT TARGET sys_win32)
 
         target_include_directories(${target} PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../libminicrt/include
-            ${CMAKE_CURRENT_SOURCE_DIR}/../libminicrt/internal
         )
 
         target_compile_definitions(${target} PRIVATE

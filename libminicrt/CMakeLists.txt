@@ -32,7 +32,6 @@ if (NOT TARGET minicrt)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/clock.c
         ${CMAKE_CURRENT_SOURCE_DIR}/include/clock.h
         $<$<PLATFORM_ID:Windows>:${CMAKE_CURRENT_SOURCE_DIR}/../platform/win32/emutls.c>
-        $<$<PLATFORM_ID:Windows>:${CMAKE_CURRENT_SOURCE_DIR}/../platform/shared/alloc.c>
 
         ${CMAKE_CURRENT_SOURCE_DIR}/src/dstr.c
         ${CMAKE_CURRENT_SOURCE_DIR}/include/dstr.h
@@ -59,7 +58,6 @@ if (NOT TARGET minicrt)
     add_library(minicrt_objects OBJECT ${MINICRT_CORE_SOURCES})
     target_include_directories(minicrt_objects PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/platform>
     )
     target_compile_definitions(minicrt_objects PUBLIC _CORECRT_BUILD)
@@ -70,10 +68,20 @@ if (NOT TARGET minicrt)
 
     set(MINICRT_ASM_OBJECTS)
     if (CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-        set(_xxc_chkstk_asm ${CMAKE_CURRENT_SOURCE_DIR}/src/msvc/chkstk_${XXC_MSVC_ARCH}.asm)
+        set(_xxc_chkstk_asm ${CMAKE_CURRENT_SOURCE_DIR}/../compiler/msvc/chkstk_${XXC_MSVC_ARCH}.asm)
         if (_xxc_chkstk_asm)
             add_library(minicrt_asm OBJECT ${_xxc_chkstk_asm})
             set(MINICRT_ASM_OBJECTS $<TARGET_OBJECTS:minicrt_asm>)
+        endif()
+    endif()
+
+    if (WIN32)
+        if (MINICRT_ASM_OBJECTS)
+            add_library(minicrt_chkstk STATIC $<TARGET_OBJECTS:minicrt_asm>)
+        else()
+            set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/chkstk.c PROPERTIES LANGUAGE C)
+            add_library(minicrt_chkstk STATIC ${CMAKE_CURRENT_SOURCE_DIR}/src/chkstk.c)
+            xxc_freestanding_compile_options(minicrt_chkstk PRIVATE)
         endif()
     endif()
 
@@ -94,12 +102,15 @@ if (NOT TARGET minicrt)
         RUNTIME_OUTPUT_NAME minicrt
         LIBRARY_OUTPUT_NAME minicrt
         ARCHIVE_OUTPUT_NAME minicrt_shared
-        WINDOWS_EXPORT_ALL_SYMBOLS ON
         RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
         LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
         ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     )
     target_compile_definitions(minicrt_shared PRIVATE XXC_BUILDING_SHARED_LIB)
+    if (WIN32)
+        target_sources(minicrt_shared PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/minicrt.def)
+        set_property(TARGET minicrt_shared APPEND PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/minicrt.def)
+    endif()
     add_library(xxc::minicrt_shared ALIAS minicrt_shared)
     list(APPEND MINICRT_TARGETS minicrt_shared)
 
@@ -132,14 +143,25 @@ if (NOT TARGET minicrt)
     elseif (WIN32)
         target_link_libraries(minicrt PUBLIC sys_win32 kernel32 ws2_32 bcrypt)
         if (TARGET minicrt_shared)
-            target_link_libraries(minicrt_shared PUBLIC sys_win32_dll)
+            target_link_libraries(minicrt_shared PUBLIC sys_win32_dll minicrt_chkstk)
+
+            if (MSVC)
+                find_program(XXC_DUMPBIN dumpbin)
+                if (XXC_DUMPBIN)
+                    add_custom_command(TARGET minicrt_shared POST_BUILD
+                        COMMAND ${CMAKE_COMMAND}
+                                -DDUMPBIN=${XXC_DUMPBIN}
+                                -DDLL=$<TARGET_FILE:minicrt_shared>
+                                -P ${PROJECT_SOURCE_DIR}/cmake/CheckDllExports.cmake
+                        VERBATIM)
+                endif()
+            endif()
         endif()
     endif()
 
     foreach(tgt IN LISTS MINICRT_TARGETS)
         target_include_directories(${tgt} PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/internal>
         )
         target_compile_definitions(${tgt} PUBLIC _CORECRT_BUILD)
         if (WIN32)
@@ -152,7 +174,10 @@ if (NOT TARGET minicrt)
         xxc_freestanding_link_options(minicrt_shared)
     endif()
 
-    # Installation rules for CPack
+    if (TARGET minicrt_chkstk)
+        list(APPEND MINICRT_TARGETS minicrt_chkstk)
+    endif()
+
     install(TARGETS ${MINICRT_TARGETS}
             LIBRARY DESTINATION lib COMPONENT libxxc
             ARCHIVE DESTINATION lib COMPONENT libxxc-headers
@@ -160,9 +185,5 @@ if (NOT TARGET minicrt)
 
     install(DIRECTORY include/ 
             DESTINATION include/minicrt 
-            COMPONENT libxxc-headers)
-            
-    install(DIRECTORY internal/ 
-            DESTINATION include/minicrt/internal 
             COMPONENT libxxc-headers)
 endif()

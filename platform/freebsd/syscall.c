@@ -5,6 +5,7 @@
 #include "../sys_freebsd.h"
 XXC_NO_SSP_BEGIN
 
+#define XXC_SIG_BLOCK 1L
 
 long sys_write(int fd, const void *buf, size_t count)
 {
@@ -138,24 +139,67 @@ long sys_clock_gettime(int clock_id, xxc_timespec_t *out)
 
 long sys_futex(int *uaddr, int op, int val, const void *timeout, int *uaddr2, int val3)
 {
-    (void)uaddr2; (void)val3;
-    int priv = (op & FUTEX_PRIVATE_FLAG) != 0;
-    int cmd  = op & ~FUTEX_PRIVATE_FLAG;
+    (void)uaddr2;
+    int priv  = (op & FUTEX_PRIVATE_FLAG) != 0;
+    int rt    = (op & FUTEX_CLOCK_REALTIME) != 0;
+    int cmd   = op & ~(FUTEX_PRIVATE_FLAG | FUTEX_CLOCK_REALTIME);
 
-    if (cmd == FUTEX_WAIT)
+    if (cmd == FUTEX_WAIT || cmd == FUTEX_WAIT_BITSET)
     {
+        if (cmd == FUTEX_WAIT_BITSET)
+        {
+            if (val3 == 0)
+                return -XXC_EINVAL;
+            if ((u32)val3 != FUTEX_BITSET_MATCH_ANY)
+                return -XXC_ENOSYS;
+        }
+        else if (rt)
+        {
+            return -XXC_ENOSYS;
+        }
+
+        if (__atomic_load_n(uaddr, __ATOMIC_SEQ_CST) != val)
+            return -XXC_EAGAIN;
+
+        xxc_umtx_time_t ut;
+        const void *tptr = 0;
+        long tsize = 0;
+
+        if (timeout)
+        {
+            const xxc_timespec_t *ts = (const xxc_timespec_t *)timeout;
+            if (ts->tv_sec < 0 || ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L)
+                return -XXC_EINVAL;
+
+            ut._timeout = *ts;
+            ut._flags   = (cmd == FUTEX_WAIT_BITSET) ? XXC_UMTX_ABSTIME : 0u;
+            ut._clockid = rt ? XXC_CLOCK_REALTIME : XXC_CLOCK_MONOTONIC;
+            tptr        = &ut;
+            tsize       = (long)sizeof(ut);
+        }
+
         return syscall(XXC_SYS__umtx_op, (long)uaddr,
                        (long)(priv ? XXC_UMTX_OP_WAIT_UINT_PRIVATE : XXC_UMTX_OP_WAIT_UINT),
                        (long)(unsigned int)val,
-                       timeout ? (long)sizeof(xxc_timespec_t) : 0L,
-                       (long)timeout);
+                       tsize,
+                       (long)tptr);
     }
-    if (cmd == FUTEX_WAKE)
+
+    if (cmd == FUTEX_WAKE || cmd == FUTEX_WAKE_BITSET)
     {
+        if (cmd == FUTEX_WAKE_BITSET)
+        {
+            if (val3 == 0)
+                return -XXC_EINVAL;
+            if ((u32)val3 != FUTEX_BITSET_MATCH_ANY)
+                return -XXC_ENOSYS;
+        }
+
         return syscall(XXC_SYS__umtx_op, (long)uaddr,
                        (long)(priv ? XXC_UMTX_OP_WAKE_PRIVATE : XXC_UMTX_OP_WAKE),
                        (long)val, 0L, 0L);
     }
+
     return -XXC_ENOSYS;
 }
 
@@ -167,7 +211,7 @@ long sys_sigaction(int signum, const xxc_ksigaction_t *act, xxc_ksigaction_t *ol
 long sys_sigprocmask_block_all(void)
 {
     xxc_ksigset_t all = { { ~0u, ~0u, ~0u, ~0u } };
-    return syscall(XXC_SYS_sigprocmask, 1L /* SIG_BLOCK */, (long)&all, 0L);
+    return syscall(XXC_SYS_sigprocmask, XXC_SIG_BLOCK, (long)&all, 0L);
 }
 
 long sys_thr_new(xxc_thr_param_t *param)

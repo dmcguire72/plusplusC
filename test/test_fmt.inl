@@ -1177,3 +1177,24 @@ static bool test_format_misc(void)
     ASSERT_STR_EQ(b, "50%");
     return true;
 }
+
+static bool test_format_alt_g_rounding_carry(void)
+{
+    char b[64];
+
+    snprintf(b, sizeof(b), "%#.3g", 999.5);
+    ASSERT_STR_EQ(b, "1.00e+03");
+    snprintf(b, sizeof(b), "%#.3g", -999.5);
+    ASSERT_STR_EQ(b, "-1.00e+03");
+    snprintf(b, sizeof(b), "%#.3g", 9995.0);
+    ASSERT_STR_EQ(b, "1.00e+04");
+    snprintf(b, sizeof(b), "%#.4g", 99995.0);
+    ASSERT_STR_EQ(b, "1.000e+05");
+    snprintf(b, sizeof(b), "%#.1g", 9.5);
+    ASSERT_STR_EQ(b, "1.e+01");
+    snprintf(b, sizeof(b), "%#.3g", 0.00009999995);
+    ASSERT_STR_EQ(b, "0.000100");
+    snprintf(b, sizeof(b), "%.3g", 999.5);
+    ASSERT_STR_EQ(b, "1e+03");
+    return true;
+}

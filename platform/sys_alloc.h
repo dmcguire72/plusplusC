@@ -18,4 +18,8 @@ size_t __xxc_usable_size(void* ptr);
 
 void   __xxc_heap_thread_exit(void);
 
+#ifdef ALLOC_IMPL
+#include "shared/alloc.c"
+#endif
+
 #endif /* SYS_ALLOC_H */

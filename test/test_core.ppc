@@ -287,11 +287,20 @@ static bool test_str_functions(void)
 
 #if defined(__linux__)
 
-static int call_vprintf(unsigned int stream, const char *fmt, ...)
+static int call_vprintf(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    int r = vprintf(fmt, ap, stream);
+    int r = vprintf(fmt, ap);
+    va_end(ap);
+    return r;
+}
+
+static int call_vfprintf(unsigned int stream, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int r = vfprintf(stream, fmt, ap);
     va_end(ap);
     return r;
 }
@@ -302,29 +311,36 @@ static bool test_cio_output(void)
     capture_t cap;
 
     ASSERT(capture_begin(&cap, 1));
-    int r_print   = print("hi", SIOOUT);
-    int r_null    = print(nullptr, SIOOUT);
-    int r_empty   = print("", SIOOUT);
-    int r_puts    = puts("line", SIOOUT);
-    int r_pnull   = puts(nullptr, SIOOUT);
-    int r_putc    = putchar('z', SIOOUT);
+    int r_fputs   = fputs("hi", SIOOUT);
+    int r_fnull   = fputs(nullptr, SIOOUT);
+    int r_fempty  = fputs("", SIOOUT);
+    int r_puts    = puts("line");
+    int r_pnull   = puts(nullptr);
+    int r_putc    = fputc('z', SIOOUT);
+    int r_putchar = putchar('y');
     dstr_t d = dstr_new("ds");
-    int r_pds     = print_ds(&d, SIOOUT);
-    int r_putsds  = puts_ds(&d, SIOOUT);
+    int r_pds     = puts_ds(&d);
+    int r_fputsds = fputs_ds(&d, SIOOUT);
     dstr_free(&d);
     capture_end(&cap, out, sizeof(out));
 
-    ASSERT(r_print == 1 && r_null == -1 && r_empty == 1);
-    ASSERT(r_puts == '\n' && r_pnull == -1 && r_putc == 'z');
-    ASSERT(r_pds == 1 && r_putsds == '\n');
-    ASSERT_STR_EQ(out, "hiline\nzdsds\n");
+    ASSERT(r_fputs >= 0 && r_fnull < 0 && r_fempty >= 0);
+    ASSERT(r_puts >= 0 && r_pnull < 0);
+    ASSERT(r_putc == 'z' && r_putchar == 'y');
+    ASSERT(r_pds >= 0 && r_fputsds >= 0);
+    ASSERT_STR_EQ(out, "hiline\nzyds\nds");
 
     ASSERT(capture_begin(&cap, 2));
-    print("e1", SIOERR);
-    puts("e2", SIOERR);
-    putchar('!', SIOERR);
+    int r_ferr  = fputs("e1", SIOERR);
+    int r_ferr2 = fputs("e2\n", SIOERR);
+    int r_cerr  = fputc('!', SIOERR);
+    int r_eds   = 0;
+    dstr_t e = dstr_new("e3");
+    r_eds = fputs_ds(&e, SIOERR);
+    dstr_free(&e);
     capture_end(&cap, out, sizeof(out));
-    ASSERT_STR_EQ(out, "e1e2\n!");
+    ASSERT(r_ferr >= 0 && r_ferr2 >= 0 && r_cerr == '!' && r_eds >= 0);
+    ASSERT_STR_EQ(out, "e1e2\n!e3");
     return true;
 }
 
@@ -348,15 +364,24 @@ static bool test_cio_parr_printing(void)
     parr_t empty = parr_new(nullptr, 0);
 
     ASSERT(capture_begin(&cap, 1));
-    print_parr_c_string(&cs, SIOOUT);
-    print_parr_dstr(&ds, SIOOUT);
-    print_parr_c_string(&empty, SIOOUT);
-    print_parr_dstr(&empty, SIOOUT);
-    print_parr_c_string(nullptr, SIOOUT);
-    print_parr_dstr(nullptr, SIOOUT);
+    print_parr_c_string(&cs);
+    print_parr_dstr(&ds);
+    print_parr_c_string(&empty);
+    print_parr_dstr(&empty);
+    print_parr_c_string(nullptr);
+    print_parr_dstr(nullptr);
     capture_end(&cap, out, sizeof(out));
 
     ASSERT_STR_EQ(out, "[\"a\", \"\", \"b\"]\n[\"x\", \"\", \"\"]\n[]\n[]\n");
+
+    ASSERT(capture_begin(&cap, 2));
+    fprint_parr_c_string(SIOERR, &cs);
+    fprint_parr_dstr(SIOERR, &ds);
+    fprint_parr_c_string(SIOERR, nullptr);
+    fprint_parr_dstr(SIOERR, nullptr);
+    capture_end(&cap, out, sizeof(out));
+
+    ASSERT_STR_EQ(out, "[\"a\", \"\", \"b\"]\n[\"x\", \"\", \"\"]\n");
 
     parr_free_c_strings(&cs);
     parr_free(&ds);
@@ -378,7 +403,7 @@ static bool test_cio_printf_sizes(void)
     ASSERT(capture_begin(&cap, 1));
     int r_big = printf("%s", big);
     int r_small = printf("<%d>", 42);
-    int r_v = call_vprintf(SIOOUT, "[%s]", "v");
+    int r_v = call_vprintf("[%s]", "v");
     capture_end(&cap, out, sizeof(out));
 
     ASSERT(r_big == 2999 && r_small == 4 && r_v == 3);
@@ -387,7 +412,7 @@ static bool test_cio_printf_sizes(void)
     ASSERT_STR_EQ(out + 2999, "<42>[v]");
 
     ASSERT(capture_begin(&cap, 2));
-    call_vprintf(SIOERR, "err%d", 1);
+    call_vfprintf(SIOERR, "err%d", 1);
     capture_end(&cap, out, sizeof(out));
     ASSERT_STR_EQ(out, "err1");
     return true;
@@ -569,10 +594,13 @@ static bool test_clock(void)
 
 #if defined(__linux__)
 
-static void h_dot(void) { putchar('.', SIOOUT); }
-static void h_a(void)   { putchar('A', SIOOUT); }
-static void h_b(void)   { putchar('B', SIOOUT); }
-static void h_c(void)   { putchar('C', SIOOUT); }
+#define XXC_RLIMIT_NPROC 6L
+#define XXC_SIGUSR1 10L
+
+static void h_dot(void) { putchar('.'); }
+static void h_a(void)   { putchar('A'); }
+static void h_b(void)   { putchar('B'); }
+static void h_c(void)   { putchar('C'); }
 
 static int child_atexit_fill(void *arg)
 {
@@ -670,7 +698,7 @@ static void h_reenter(void)
     thread_t t;
     thread_create(&t, exit_from_thread, nullptr, nullptr);
     thread_sleep_ms(150);
-    putchar('R', SIOOUT);
+    putchar('R');
 }
 
 static int child_reentrant_exit(void *arg)
@@ -694,7 +722,7 @@ static bool test_exit_reentrancy_guard(void)
     return true;
 }
 
-static void h_main_exit(void) { putchar('M', SIOOUT); }
+static void h_main_exit(void) { putchar('M'); }
 
 static int child_main_thread_exit(void *arg)
 {
@@ -774,7 +802,7 @@ static int child_thread_limit(void *arg)
         return 77;
 
     unsigned long lim[2] = {1, 1};
-    long rl = syscall(__NR_setrlimit, 6L /* RLIMIT_NPROC */, (long)lim);
+    long rl = syscall(__NR_setrlimit, XXC_RLIMIT_NPROC, (long)lim);
 
     thread_t t = nullptr;
     int rc = thread_create(&t, noop_thread, nullptr, nullptr);
@@ -811,7 +839,7 @@ static void *kick_thread(void *arg)
 {
     kick_t *k = (kick_t *)arg;
     thread_sleep_ms(30);
-    syscall(__NR_tgkill, k->pid, k->tid, 10L /* SIGUSR1 */);
+    syscall(__NR_tgkill, k->pid, k->tid, XXC_SIGUSR1);
     return nullptr;
 }
 
@@ -941,6 +969,7 @@ static void run_core_tests(void)
     RUN_TEST(test_format_exact_large_output);
 #endif
     RUN_TEST(test_format_misc);
+    RUN_TEST(test_format_alt_g_rounding_carry);
 #if defined(__linux__)
     RUN_TEST(test_cio_output);
     RUN_TEST(test_cio_parr_printing);

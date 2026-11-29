@@ -3,21 +3,19 @@
 
 #include <def.h>
 #include <asm/unistd.h>
+#include "linux_sys.c"
+#include "gcc_comp.h"
 
-#if __GNUC__ >= 15
-#define GCOV_COUNTERS 10
-#elif __GNUC__ >= 14
-#define GCOV_COUNTERS 9
-#elif __GNUC__ >= 12
-#define GCOV_COUNTERS 8
-#else
-#error "covrt.c requires GCC 12 or newer"
-#endif
+#define XXC_O_RDONLY  0
 
-#define TAG_FUNCTION 0x01000000u
-#define TAG_COUNTER_BASE 0x01a10000u
+#define XXC_WRONLY    01
+#define XXC_CREAT     0100
+#define XXC_TRUNC     01000
+
+#define TAG_FUNCTION       0x01000000u
+#define TAG_COUNTER_BASE   0x01a10000u
 #define TAG_OBJECT_SUMMARY 0xa1000000u
-#define GCDA_MAGIC 0x67636461u
+#define GCDA_MAGIC         0x67636461u
 
 struct gcov_info;
 
@@ -62,39 +60,6 @@ void __gcov_init(struct gcov_info *info)
 void __gcov_exit(void) {}
 void __gcov_merge_add(s64 *c, u32 n) { (void)c; (void)n; }
 
-static long sys3(long n, long a, long b, long c)
-{
-    long r;
-
-    __asm__ volatile(
-        "syscall"
-        : "=a"(r)
-        : "a"(n), "D"(a), "S"(b), "d"(c)
-        : "rcx", "r11", "memory");
-
-    return r;
-}
-
-static long sys_open(const char *p, long flags, long mode)
-{
-    return sys3(2, (long)p, flags, mode);
-}
-
-static long sys_read(long fd, void *b, long n)
-{
-    return sys3(0, fd, (long)b, n);
-}
-
-static long sys_write(long fd, const void *b, long n)
-{
-    return sys3(1, fd, (long)b, n);
-}
-
-static void sys_close(long fd)
-{
-    sys3(3, fd, 0, 0);
-}
-
 #define BUF_WORDS (1u << 20)
 
 static u32 g_wbuf[BUF_WORDS];
@@ -120,7 +85,7 @@ static u32 counter_tag(int slot)
 
 static int load_previous(const struct gcov_info *gi, u32 *dst_words, u32 *dst_n_words)
 {
-    long fd = sys_open(gi->filename, 0, /* O_RDONLY */ 0);
+    long fd = sys_open(gi->filename, XXC_O_RDONLY, 0);
 
     if (fd < 0) return 0;
 
@@ -290,7 +255,7 @@ static void dump_one(const struct gcov_info *gi)
     g_wbuf[summary_at + 2] = runs + 1;
     g_wbuf[summary_at + 3] = (u32)sum_max;
 
-    long fd = sys_open(gi->filename, 01 | 0100 | 01000, /* WRONLY | CREAT | TRUNC */ 0644);
+    long fd = sys_open(gi->filename, XXC_WRONLY | XXC_CREAT | XXC_TRUNC, 0644);
 
     if (fd < 0) return;
 

@@ -842,9 +842,9 @@ IMPLEMENT(ProcJob, void *, run, (void *self))
     if (n > 0)
     {
         line[n] = '\0';
-        print(line, SIOOUT);
+        fputs(line, SIOOUT);
     }
-    print("\n", SIOERR);
+    fputs("\n", SIOERR);
     free(copy);
 
     return (void *)(intptr_t)this->code;
@@ -914,8 +914,8 @@ DECONSTRUCTOR(MergeJob) { SUPER_DTOR(self, Runnable); }
 IMPLEMENT(MergeJob, void *, run, (void *self))
 {
     (void)self;
-    print("o", SIOOUT);
-    print("e", SIOERR);
+    fputs("o", SIOOUT);
+    fputs("e", SIOERR);
     return (void *)(intptr_t)child_merge_job(nullptr);
 }
 

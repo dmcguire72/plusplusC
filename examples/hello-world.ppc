@@ -1,0 +1,8 @@
+#include <parr.h>
+#include <ios.pph>
+
+int program(parr_t csArgs)
+{
+    CALL(cout(), fprintln, "Hello, World!");
+    return 0;
+}

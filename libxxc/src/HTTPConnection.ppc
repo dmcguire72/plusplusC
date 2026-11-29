@@ -560,7 +560,7 @@ IMPLEMENT(HTTPConnection, bool, send_request, (void *self, const char *method, c
     return HTTPConnection__send_request_ex(self, method, path, host, nullptr, nullptr, 0);
 }
 
-IMPLEMENT(HTTPConnection, bool, send_response, (void *self, int status_code, const char *content_type, const char *body))
+IMPLEMENT(HTTPConnection, bool, send_response, (void *self, http_status_code_t status_code, const char *content_type, const char *body))
 {
     HTTPConnection *this = (HTTPConnection *)self;
     if (!this->stream) return false;

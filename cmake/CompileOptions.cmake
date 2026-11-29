@@ -44,15 +44,17 @@ endfunction()
 
 function(xxc_freestanding_link_options target)
     get_target_property(tgt_type ${target} TYPE)
-
-    if (CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
-        set(_xxc_gnu_entry "_start")
-    else()
-        set(_xxc_gnu_entry "start")
-    endif()
-
     if (WIN32)
-        target_link_libraries(${target} PRIVATE kernel32 shell32 ws2_32 bcrypt)
+        set(_xxc_gnu_entry "mainCRTStartup")
+    else()
+        if (CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+            set(_xxc_gnu_entry "_start")
+        else()
+            set(_xxc_gnu_entry "start")
+        endif()
+    endif()
+    if (WIN32)
+        target_link_libraries(${target} PRIVATE kernel32 ws2_32 bcrypt)
         if (MSVC OR CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
             target_link_options(${target} PRIVATE
                 "LINKER:/NODEFAULTLIB:msvcrt"
@@ -67,13 +69,14 @@ function(xxc_freestanding_link_options target)
             target_link_options(${target} PRIVATE
                 $<$<NOT:$<CONFIG:Debug>>:/OPT:REF>
                 $<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>
+                $<$<NOT:$<CONFIG:Debug>>:/INCREMENTAL:NO>
                 /IGNORE:4210 # oh no, we arent using microslop's SpEcIaL cRt, who cares
             )
             if (tgt_type STREQUAL "SHARED_LIBRARY")
                 target_link_options(${target} PRIVATE /IGNORE:4216)
             endif()
             if (NOT tgt_type STREQUAL "SHARED_LIBRARY")
-                target_link_options(${target} PRIVATE /ENTRY:start /SUBSYSTEM:CONSOLE)
+                target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
             endif()
         elseif (CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
             target_link_options(${target} PRIVATE
@@ -81,7 +84,7 @@ function(xxc_freestanding_link_options target)
                 -nostdlib
             )
             if (NOT tgt_type STREQUAL "SHARED_LIBRARY")
-                target_link_options(${target} PRIVATE /ENTRY:start /SUBSYSTEM:CONSOLE)
+                target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup /SUBSYSTEM:CONSOLE)
             endif()
         elseif (CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
             target_link_options(${target} PRIVATE -O3 -nostdlib)
@@ -93,7 +96,7 @@ function(xxc_freestanding_link_options target)
                     )
                 else()
                     target_link_options(${target} PRIVATE
-                        "LINKER:/ENTRY:start"
+                        "LINKER:/ENTRY:mainCRTStartup"
                         "LINKER:/SUBSYSTEM:CONSOLE"
                     )
                 endif()

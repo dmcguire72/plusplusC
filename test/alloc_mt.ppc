@@ -112,7 +112,7 @@ int program(parr_t csArgs)
         thread_t t[WORKERS];
         for (int i = 0; i < WORKERS; i++)
             if (thread_create(&t[i], worker, (void *)(uintptr_t)(1 + wave * WORKERS + i), nullptr) != THREAD_SUCCESS)
-            { puts("alloc_mt: thread_create failed", SIOOUT); return 1; }
+            { puts("alloc_mt: thread_create failed"); return 1; }
         for (int i = 0; i < WORKERS; i++)
             thread_join(t[i], nullptr);
     }
@@ -121,7 +121,7 @@ int program(parr_t csArgs)
     {
         thread_t t;
         if (thread_create(&t, short_lived, nullptr, nullptr) != THREAD_SUCCESS)
-        { puts("alloc_mt: thread_create failed", SIOOUT); return 1; }
+        { puts("alloc_mt: thread_create failed"); return 1; }
         thread_join(t, nullptr);
     }
 
@@ -137,7 +137,7 @@ int program(parr_t csArgs)
         return 1;
     }
 
-    puts("alloc_mt: completed OK", SIOOUT);
+    puts("alloc_mt: completed OK");
     return 0;
 }
 

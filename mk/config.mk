@@ -75,7 +75,7 @@ ifeq ($(LTO),1)
   LDFLAGS_BASE += $(LTO_FLAG)
 endif
 
-INCLUDES = -Ilibminicrt/include -Ilibminicrt/internal -Ilibxxc/include -Iplatform
+INCLUDES = -Ilibminicrt/include -Ilibxxc/include -Iplatform
 DEFS     = -D_CORECRT_BUILD
 
 CFLAGS_ALL  = $(CFLAGS_BASE) $(INCLUDES) $(DEFS) $(CFLAGS)

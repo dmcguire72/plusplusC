@@ -104,7 +104,7 @@ int program(parr_t csArgs)
     SCOPED_NEW(Display, disp);
     if (!display_init(disp))
     {
-        print("no usable GOP framebuffer\n", SIOERR);
+        fputs("no usable GOP framebuffer\n", SIOERR);
         return 1;
     }
 
@@ -129,7 +129,7 @@ int program(parr_t csArgs)
     }
 
     con->SetCursorPosition(con, 0, 0);
-    print("args=", SIOOUT);
+    puts("args=");
     print_parr_c_string(&csArgs, SIOOUT);
     printf("framebuffer %ux%u, stride %u, %s\n\n",
            disp->width, disp->height, disp->stride, disp->bgr ? "BGRX" : "RGBX");

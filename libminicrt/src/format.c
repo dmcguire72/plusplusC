@@ -10,7 +10,7 @@
 #include "format/int-format.inl"
 #include "format/float-format.inl"
 
-int vsnprintf(char *buf, size_t size, const char *fmt, va_list args) 
+static inline int vsnprintf_0(char *buf, size_t size, const char *fmt, va_list args) 
 {
     size_t idx = 0;
     
@@ -309,6 +309,31 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list args)
     }
 
     return (int)idx;
+}
+
+static inline int i_vsprintf(char *buf, const char *fmt, va_list args)
+{
+    return vsnprintf_0(buf, SIZE_MAX, fmt, args);
+}
+
+int vsprintf(char *buf, const char *fmt, va_list args)
+{
+    return i_vsprintf(buf, fmt, args);
+}
+
+int vsnprintf(char *buf, size_t size, const char *fmt, va_list args) {
+    return vsnprintf_0(buf, size, fmt, args);
+}
+
+int sprintf(char *buf, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+
+    int result = i_vsprintf(buf, fmt, args);
+
+    va_end(args);
+    return result;
 }
 
 int snprintf(char *buf, size_t size, const char *fmt, ...)

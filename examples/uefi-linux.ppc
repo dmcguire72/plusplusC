@@ -170,7 +170,7 @@ int program(parr_t csArgs)
     bs->HandleProtocol(child,        &lig, (void **)&kern_li);
     if (self_li == nullptr || kern_li == nullptr)
     {
-        puts("error: no LoadedImage protocol", SIOOUT);
+        puts("error: no LoadedImage protocol");
         return 1;
     }
 

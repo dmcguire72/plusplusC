@@ -3,60 +3,81 @@
 // Licensed under the MIT License
 
 #include "http_internal.h"
+#include "http-codes.h"
 #include <files.pph>
 
 CLASS_INFO_ROOT(HTTPRequest);
 CLASS_INFO_ROOT(HTTPResponse);
 
-const char *http_status_text(int code)
+const char *http_status_text(http_status_code_t code)
 {
     switch (code)
     {
-        case 100: return "Continue";
-        case 101: return "Switching Protocols";
-        case 200: return "OK";
-        case 201: return "Created";
-        case 202: return "Accepted";
-        case 203: return "Non-Authoritative Information";
-        case 204: return "No Content";
-        case 205: return "Reset Content";
-        case 206: return "Partial Content";
-        case 300: return "Multiple Choices";
-        case 301: return "Moved Permanently";
-        case 302: return "Found";
-        case 303: return "See Other";
-        case 304: return "Not Modified";
-        case 307: return "Temporary Redirect";
-        case 308: return "Permanent Redirect";
-        case 400: return "Bad Request";
-        case 401: return "Unauthorized";
-        case 403: return "Forbidden";
-        case 404: return "Not Found";
-        case 405: return "Method Not Allowed";
-        case 406: return "Not Acceptable";
-        case 408: return "Request Timeout";
-        case 409: return "Conflict";
-        case 410: return "Gone";
-        case 411: return "Length Required";
-        case 412: return "Precondition Failed";
-        case 413: return "Content Too Large";
-        case 414: return "URI Too Long";
-        case 415: return "Unsupported Media Type";
-        case 416: return "Range Not Satisfiable";
-        case 417: return "Expectation Failed";
-        case 418: return "I'm a teapot";
-        case 422: return "Unprocessable Content";
-        case 426: return "Upgrade Required";
-        case 428: return "Precondition Required";
-        case 429: return "Too Many Requests";
-        case 431: return "Request Header Fields Too Large";
-        case 500: return "Internal Server Error";
-        case 501: return "Not Implemented";
-        case 502: return "Bad Gateway";
-        case 503: return "Service Unavailable";
-        case 504: return "Gateway Timeout";
-        case 505: return "HTTP Version Not Supported";
-        default:  return "Unknown";
+        case HTTP_STATUS_CONTINUE: return "Continue";
+        case HTTP_STATUS_SWITCHING_PROTOCOLS: return "Switching Protocols";
+        case HTTP_STATUS_PROCESSING: return "Processing";
+        case HTTP_STATUS_EARLY_HINTS: return "Early Hints";
+        case HTTP_STATUS_UPLOAD_RESUMPTION_SUPPORTED: return "Upload Resumption Supported";
+        case HTTP_STATUS_OK: return "OK";
+        case HTTP_STATUS_CREATED: return "Created";
+        case HTTP_STATUS_ACCEPTED: return "Accepted";
+        case HTTP_STATUS_NON_AUTHORITATIVE_INFORMATION: return "Non-Authoritative Information";
+        case HTTP_STATUS_NO_CONTENT: return "No Content";
+        case HTTP_STATUS_RESET_CONTENT: return "Reset Content";
+        case HTTP_STATUS_PARTIAL_CONTENT: return "Partial Content";
+        case HTTP_STATUS_MULTI_STATUS: return "Multi-Status";
+        case HTTP_STATUS_ALREADY_REPORTED: return "Already Reported";
+        case HTTP_STATUS_IM_USED: return "IM Used";
+        case HTTP_STATUS_MULTIPLE_CHOICES: return "Multiple Choices";
+        case HTTP_STATUS_MOVED_PERMANENTLY: return "Moved Permanently";
+        case HTTP_STATUS_FOUND: return "Found";
+        case HTTP_STATUS_SEE_OTHER: return "See Other";
+        case HTTP_STATUS_NOT_MODIFIED: return "Not Modified";
+        case HTTP_STATUS_USE_PROXY: return "Use Proxy";
+        case HTTP_STATUS_UNUSED: return "Unused";
+        case HTTP_STATUS_TEMPORARY_REDIRECT: return "Temporary Redirect";
+        case HTTP_STATUS_PERMANENT_REDIRECT: return "Permanent Redirect";
+        case HTTP_STATUS_BAD_REQUEST: return "Bad Request";
+        case HTTP_STATUS_UNAUTHORIZED: return "Unauthorized";
+        case HTTP_STATUS_PAYMENT_REQUIRED: return "Payment Required";
+        case HTTP_STATUS_FORBIDDEN: return "Forbidden";
+        case HTTP_STATUS_NOT_FOUND: return "Not Found";
+        case HTTP_STATUS_METHOD_NOT_ALLOWED: return "Method Not Allowed";
+        case HTTP_STATUS_NOT_ACCEPTABLE: return "Not Acceptable";
+        case HTTP_STATUS_PROXY_AUTHENTICATION_REQUIRED: return "Proxy Authentication Required";
+        case HTTP_STATUS_REQUEST_TIMEOUT: return "Request Timeout";
+        case HTTP_STATUS_CONFLICT: return "Conflict";
+        case HTTP_STATUS_GONE: return "Gone";
+        case HTTP_STATUS_LENGTH_REQUIRED: return "Length Required";
+        case HTTP_STATUS_PRECONDITION_FAILED: return "Precondition Failed";
+        case HTTP_STATUS_CONTENT_TOO_LARGE: return "Content Too Large";
+        case HTTP_STATUS_URI_TOO_LONG: return "URI Too Long";
+        case HTTP_STATUS_UNSUPPORTED_MEDIA_TYPE: return "Unsupported Media Type";
+        case HTTP_STATUS_RANGE_NOT_SATISFIABLE: return "Range Not Satisfiable";
+        case HTTP_STATUS_EXPECTATION_FAILED: return "Expectation Failed";
+        case HTTP_STATUS_IM_A_TEAPOT: return "I'm a teapot";
+        case HTTP_STATUS_MISDIRECTED_REQUEST: return "Misdirected Request";
+        case HTTP_STATUS_UNPROCESSABLE_CONTENT: return "Unprocessable Content";
+        case HTTP_STATUS_LOCKED: return "Locked";
+        case HTTP_STATUS_FAILED_DEPENDENCY: return "Failed Dependency";
+        case HTTP_STATUS_TOO_EARLY: return "Too Early";
+        case HTTP_STATUS_UPGRADE_REQUIRED: return "Upgrade Required";
+        case HTTP_STATUS_PRECONDITION_REQUIRED: return "Precondition Required";
+        case HTTP_STATUS_TOO_MANY_REQUESTS: return "Too Many Requests";
+        case HTTP_STATUS_REQUEST_HEADER_FIELDS_TOO_LARGE: return "Request Header Fields Too Large";
+        case HTTP_STATUS_UNAVAILABLE_FOR_LEGAL_REASONS: return "Unavailable For Legal Reasons";
+        case HTTP_STATUS_INTERNAL_SERVER_ERROR: return "Internal Server Error";
+        case HTTP_STATUS_NOT_IMPLEMENTED: return "Not Implemented";
+        case HTTP_STATUS_BAD_GATEWAY: return "Bad Gateway";
+        case HTTP_STATUS_SERVICE_UNAVAILABLE: return "Service Unavailable";
+        case HTTP_STATUS_GATEWAY_TIMEOUT: return "Gateway Timeout";
+        case HTTP_STATUS_HTTP_VERSION_NOT_SUPPORTED: return "HTTP Version Not Supported";
+        case HTTP_STATUS_VARIANT_ALSO_NEGOTIATES: return "Variant Also Negotiates";
+        case HTTP_STATUS_INSUFFICIENT_STORAGE: return "Insufficient Storage";
+        case HTTP_STATUS_LOOP_DETECTED: return "Loop Detected";
+        case HTTP_STATUS_NOT_EXTENDED: return "Not Extended";
+        case HTTP_STATUS_NETWORK_AUTHENTICATION_REQUIRED: return "Network Authentication Required";
+        default: return "Unknown";
     }
 }
 
@@ -410,7 +431,7 @@ IMPLEMENT(HTTPResponse, const char *, get_header, (void *self, const char *name)
 
 static void res_build_head(HTTPResponse *r, bool known_len, u64 len, http_buf_t *b)
 {
-    int code = r->status;
+    http_status_code_t code = (http_status_code_t)r->status;
     if (code < 100 || code > 599)
         code = 500;
 
@@ -699,7 +720,7 @@ IMPLEMENT(HTTPResponse, bool, send_text, (void *self, int status, const char *co
     return HTTPResponse__send(self, status, content_type, body, body ? strlen(body) : 0);
 }
 
-IMPLEMENT(HTTPResponse, bool, redirect, (void *self, int status, const char *location))
+IMPLEMENT(HTTPResponse, bool, redirect, (void *self, http_status_code_t status, const char *location))
 {
     HTTPResponse *this = (HTTPResponse *)self;
 
@@ -786,7 +807,7 @@ IMPLEMENT(HTTPResponse, bool, send_file, (void *self, const char *path, const ch
     return readable;
 }
 
-static void static_error(HTTPResponse *res, int code)
+static void static_error(HTTPResponse *res, http_status_code_t code)
 {
     const char *t = http_status_text(code);
     char body[64];

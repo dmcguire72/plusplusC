@@ -770,8 +770,6 @@ bool sock_error_is_exhausted(i32 err)
 
 bool sock_error_is_timeout(i32 err)
 {
-    /* SO_RCVTIMEO/SO_SNDTIMEO expiry on blocking sockets reports
-       EAGAIN/EWOULDBLOCK; ETIMEDOUT covers connect/keepalive timeouts. */
     return err == XXC_EAGAIN || err == XXC_ETIMEDOUT;
 }
 

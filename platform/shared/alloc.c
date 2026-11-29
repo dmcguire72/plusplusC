@@ -7,6 +7,10 @@
 #include <crt_lock.h>
 #include <mem.h>
 
+#ifndef ALLOC_CLASSIFIER
+#define ALLOC_CLASSIFIER
+#endif
+
 #define XXC_PAGE_SHIFT     16
 #define XXC_PAGE_SIZE      ((size_t)1 << XXC_PAGE_SHIFT)
 #define XXC_PAGE_MASK      (~(uintptr_t)(XXC_PAGE_SIZE - 1))
@@ -146,7 +150,7 @@ static char *os_map_large(size_t need, size_t *reserve_out)
     return b;
 }
 
-static bool os_large_grow(xxc_large *L, size_t need)
+static inline bool os_large_grow(xxc_large *L, size_t need)
 {
     if (need <= L->map_size) return true;
     if (need > L->reserve_size) return false;
@@ -275,7 +279,7 @@ static xxc_arena g_arena_storage;
 static inline xxc_arena *arena_get(void) { return &g_arena_storage; }
 #endif
 
-static XXC_NORETURN void fatal(const char *msg)
+static inline XXC_NORETURN void fatal(const char *msg)
 {
     size_t n = 0;
     while (msg[n]) n++;
@@ -465,12 +469,12 @@ static XXC_NOINLINE xxc_heap *heap_acquire(void)
 }
 
 #if !defined(_WIN32)
-void __xxc_heap_fork_prepare(void)
+ALLOC_CLASSIFIER void __xxc_heap_fork_prepare(void)
 {
     __crt_lock_acquire(&arena_get()->lock);
 }
 
-void __xxc_heap_fork_release(void)
+ALLOC_CLASSIFIER void __xxc_heap_fork_release(void)
 {
     __crt_lock_release(&arena_get()->lock);
 }
@@ -571,7 +575,7 @@ static inline void *small_alloc(size_t size)
     return small_alloc_slow(h, cls);
 }
 
-static void free_remote(xxc_heap *h, xxc_block *b)
+static inline void free_remote(xxc_heap *h, xxc_block *b)
 {
     if (XXC_UNLIKELY(atomic_u32_load_explicit(&h->idle, ATOMIC_ACQUIRE)))
     {
@@ -641,7 +645,7 @@ static void *large_alloc(size_t size, bool *zeroed)
     return base + XXC_LARGE_HDR;
 }
 
-static void large_free(xxc_large *L)
+static inline void large_free(xxc_large *L)
 {
     size_t msize = L->map_size, rsize = L->reserve_size;
     L->magic = 0;
@@ -678,12 +682,12 @@ static inline void *alloc_impl(size_t size, bool *zeroed)
     return large_alloc(size, zeroed);
 }
 
-void *__xxc_malloc(size_t size)
+ALLOC_CLASSIFIER void *__xxc_malloc(size_t size)
 {
     return alloc_impl(size, nullptr);
 }
 
-void *__xxc_calloc(size_t count, size_t size)
+ALLOC_CLASSIFIER void *__xxc_calloc(size_t count, size_t size)
 {
     size_t total = count * size;
     if (count != 0 && total / count != size) return nullptr;
@@ -696,7 +700,7 @@ void *__xxc_calloc(size_t count, size_t size)
     return p;
 }
 
-void __xxc_free(void *ptr)
+ALLOC_CLASSIFIER void __xxc_free(void *ptr)
 {
     if (ptr == nullptr) return;
     xxc_page *pg = page_of(ptr);
@@ -717,7 +721,7 @@ void __xxc_free(void *ptr)
     fatal("free(): invalid pointer\n");
 }
 
-size_t __xxc_usable_size(void *ptr)
+ALLOC_CLASSIFIER size_t __xxc_usable_size(void *ptr)
 {
     if (ptr == nullptr) return 0;
     xxc_page *pg = page_of(ptr);
@@ -726,7 +730,7 @@ size_t __xxc_usable_size(void *ptr)
     fatal("malloc_usable_size(): invalid pointer\n");
 }
 
-void *__xxc_realloc(void *ptr, size_t size)
+ALLOC_CLASSIFIER void *__xxc_realloc(void *ptr, size_t size)
 {
     if (ptr == nullptr) return __xxc_malloc(size);
     if (size == 0)

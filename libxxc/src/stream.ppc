@@ -92,7 +92,7 @@ IMPLEMENT(Stream, i64, fprintln, (void *self, const char *str))
     size_t len = strlen(str);
     size_t total = len + 1;
     char *buf = nullptr;
-    bool owns_buf = false;
+    bool stack_buf = true;
 
     if (total < STREAM_STACK_BUF_SIZE) 
     {
@@ -101,7 +101,7 @@ IMPLEMENT(Stream, i64, fprintln, (void *self, const char *str))
     else 
     {
         buf = (char *)malloc(total);
-        owns_buf = true;
+        stack_buf = false;
     }
 
     if (buf == nullptr) 
@@ -112,7 +112,7 @@ IMPLEMENT(Stream, i64, fprintln, (void *self, const char *str))
 
     i64 written = this->write(self, buf, total);
 
-    if (owns_buf) 
+    if (!stack_buf) 
         free(buf);
 
     return written;
@@ -135,7 +135,7 @@ IMPLEMENT(Stream, int, fvprintf, (void *self, const char *fmt, va_list args))
 
     size_t size = (size_t)len + 1;
     char *buf = nullptr;
-    bool owns_buf = false;
+    bool stack_buf = true;
 
     if (size < STREAM_STACK_BUF_SIZE) 
     {
@@ -144,7 +144,7 @@ IMPLEMENT(Stream, int, fvprintf, (void *self, const char *fmt, va_list args))
     else 
     {
         buf = (char *)malloc(size);
-        owns_buf = true;
+        stack_buf = false;
     }
 
     if (buf != nullptr) 
@@ -154,7 +154,7 @@ IMPLEMENT(Stream, int, fvprintf, (void *self, const char *fmt, va_list args))
         this->write(self, buf, (size_t)len);
     }
 
-    if (owns_buf) 
+    if (!stack_buf) 
         free(buf);
 
     va_end(args_copy);

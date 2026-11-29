@@ -13,6 +13,8 @@
 #include <atomic.h>
 #include <thread.h>
 
+#include <http-codes.h>
+
 #define HTTP_RBUF_INITIAL      ((size_t)8192)
 #define HTTP_CANCEL_SLICE_MS   250u
 #define HTTP_RCV_UNKNOWN       0xFFFFFFFFu
@@ -21,7 +23,7 @@
 #define HTTP_DEFAULT_MAX_BODY_BYTES     ((size_t)8 * 1024 * 1024)
 #define HTTP_MAX_HEADER_COUNT           100
 
-const char *http_status_text(int code);
+const char *http_status_text(http_status_code_t code);
 const char *http_mime_type(const char *path);
 size_t http_format_date(char *buf, size_t cap, u64 unix_ms);
 bool http_url_decode(const char *s, size_t n, bool plus_as_space, dstr_t *out);

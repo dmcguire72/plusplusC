@@ -14,25 +14,40 @@ if (NOT TARGET xxc)
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Environment.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/ProcessStream.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/Process.ppc
+    )
+
+    set(XXC_HTTP_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/src/http.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/HTTPConnection.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/HTTPMessage.ppc
         ${CMAKE_CURRENT_SOURCE_DIR}/src/HTTPServer.ppc
     )
-    set_source_files_properties(${XXC_SOURCES} PROPERTIES LANGUAGE C)
+
+    set_source_files_properties(
+        ${XXC_SOURCES}
+        ${XXC_HTTP_SOURCES}
+        PROPERTIES LANGUAGE C
+    )
 
     add_library(xxc_objects OBJECT ${XXC_SOURCES})
-    target_include_directories(xxc_objects PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libminicrt/include>
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/platform>
-    )
-    if (WIN32)
-        target_compile_definitions(xxc_objects PUBLIC WIN32_LEAN_AND_MEAN)
-    endif()
-    xxc_freestanding_compile_options(xxc_objects PUBLIC)
+    add_library(xxc_http_objects OBJECT ${XXC_HTTP_SOURCES})
 
-    add_library(xxc STATIC $<TARGET_OBJECTS:xxc_objects>
+    foreach(tgt xxc_objects xxc_http_objects)
+        target_include_directories(${tgt} PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+            $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/libminicrt/include>
+            $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/platform>
+        )
+
+        if (WIN32)
+            target_compile_definitions(${tgt} PUBLIC WIN32_LEAN_AND_MEAN)
+        endif()
+
+        xxc_freestanding_compile_options(${tgt} PUBLIC)
+    endforeach()
+
+    add_library(xxc STATIC
+        $<TARGET_OBJECTS:xxc_objects>
         ${CMAKE_CURRENT_SOURCE_DIR}/include/class.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/app.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/argparse.pph
@@ -45,13 +60,15 @@ if (NOT TARGET xxc)
         ${CMAKE_CURRENT_SOURCE_DIR}/include/thread.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/process.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/environment.pph
-        ${CMAKE_CURRENT_SOURCE_DIR}/include/http.pph
     )
+
     add_library(xxc::xxc ALIAS xxc)
 
-    set(XXC_TARGETS xxc)
-    add_library(xxc_shared SHARED $<TARGET_OBJECTS:xxc_objects>)
-    set_target_properties(xxc_shared PROPERTIES
+    add_library(xxc_shared_core SHARED
+        $<TARGET_OBJECTS:xxc_objects>
+    )
+
+    set_target_properties(xxc_shared_core PROPERTIES
         RUNTIME_OUTPUT_NAME xxc
         LIBRARY_OUTPUT_NAME xxc
         ARCHIVE_OUTPUT_NAME xxc_shared
@@ -60,44 +77,111 @@ if (NOT TARGET xxc)
         LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
         ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     )
-    target_compile_definitions(xxc_shared PRIVATE XXC_BUILDING_SHARED_LIB)
-    if (WIN32)
-        add_library(xxc_ssp OBJECT ${CMAKE_SOURCE_DIR}/libminicrt/src/stackprot.c)
-        set_source_files_properties(${CMAKE_SOURCE_DIR}/libminicrt/src/stackprot.c PROPERTIES LANGUAGE C)
-        target_include_directories(xxc_ssp PRIVATE ${CMAKE_SOURCE_DIR}/libminicrt/include ${CMAKE_SOURCE_DIR}/platform)
-        target_compile_definitions(xxc_ssp PRIVATE XXC_USING_SHARED_LIB _CORECRT_BUILD)
-        xxc_freestanding_compile_options(xxc_ssp PRIVATE)
-        target_sources(xxc_shared PRIVATE $<TARGET_OBJECTS:xxc_ssp>)
-    endif()
-    add_library(xxc::xxc_shared ALIAS xxc_shared)
-    list(APPEND XXC_TARGETS xxc_shared)
 
-    target_link_libraries(xxc PUBLIC xxc::minicrt)
-    if (TARGET xxc_shared)
-        target_link_libraries(xxc_shared PUBLIC minicrt_shared)
-        if (WIN32)
-            target_link_libraries(xxc_shared PUBLIC sys_win32_dll)
-        endif()
+    target_compile_definitions(xxc_shared_core PRIVATE XXC_BUILDING_SHARED_LIB)
+
+    if (WIN32)
+        add_library(xxc_ssp OBJECT
+            ${CMAKE_SOURCE_DIR}/libminicrt/src/stackprot.c
+        )
+
+        set_source_files_properties(
+            ${CMAKE_SOURCE_DIR}/libminicrt/src/stackprot.c
+            PROPERTIES LANGUAGE C
+        )
+
+        target_include_directories(xxc_ssp PRIVATE
+            ${CMAKE_SOURCE_DIR}/libminicrt/include
+            ${CMAKE_SOURCE_DIR}/platform
+        )
+
+        target_compile_definitions(xxc_ssp PRIVATE
+            XXC_USING_SHARED_LIB
+            _CORECRT_BUILD
+        )
+
+        xxc_freestanding_compile_options(xxc_ssp PRIVATE)
+
+        target_sources(xxc_shared_core PRIVATE
+            $<TARGET_OBJECTS:xxc_ssp>
+        )
     endif()
+
+    add_library(xxc_http SHARED
+        $<TARGET_OBJECTS:xxc_http_objects>
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/http.pph
+    )
+
+    set_target_properties(xxc_http PROPERTIES
+        RUNTIME_OUTPUT_NAME xxc_http
+        LIBRARY_OUTPUT_NAME xxc_http
+        ARCHIVE_OUTPUT_NAME xxc_http
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+        ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+    )
+
+    target_compile_definitions(xxc_http PRIVATE XXC_BUILDING_SHARED_LIB)
+
+    add_library(xxc::xxc_http ALIAS xxc_http)
+
+    target_link_libraries(xxc_shared_core PUBLIC minicrt_shared)
+
+    if (WIN32)
+        target_link_libraries(xxc_shared_core PUBLIC sys_win32_dll)
+    endif()
+
+    target_link_libraries(xxc_http PRIVATE
+        xxc_shared_core
+        minicrt_shared
+    )
+
+    add_library(xxc_shared INTERFACE)
+
+    target_link_libraries(xxc_shared INTERFACE
+        xxc_shared_core
+        xxc_http
+    )
+
+    add_library(xxc::xxc_shared ALIAS xxc_shared)
+
+    target_link_libraries(xxc PUBLIC
+        xxc::minicrt
+        xxc_http
+    )
+
     target_link_libraries(minicrt PUBLIC xxc)
 
+    set(XXC_TARGETS
+        xxc
+        xxc_shared_core
+        xxc_http
+    )
+
     foreach(tgt IN LISTS XXC_TARGETS)
-        target_include_directories(${tgt} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+        target_include_directories(${tgt} PUBLIC
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        )
+
         if (WIN32)
             target_compile_definitions(${tgt} PUBLIC WIN32_LEAN_AND_MEAN)
         endif()
+
         xxc_freestanding_compile_options(${tgt} PUBLIC)
     endforeach()
-    
-    if (TARGET xxc_shared)
-        xxc_freestanding_link_options(xxc_shared)
-    endif()
 
-    # Installation rules for CPack
+    xxc_freestanding_link_options(xxc_shared_core)
+    xxc_freestanding_link_options(xxc_http)
+
     install(TARGETS ${XXC_TARGETS}
-            LIBRARY DESTINATION lib COMPONENT libxxc
-            ARCHIVE DESTINATION lib COMPONENT libxxc-headers
-            RUNTIME DESTINATION bin COMPONENT libxxc)
-            
-    install(DIRECTORY include/ DESTINATION include/xxc COMPONENT libxxc-headers)
+        LIBRARY DESTINATION lib COMPONENT libxxc
+        ARCHIVE DESTINATION lib COMPONENT libxxc-headers
+        RUNTIME DESTINATION bin COMPONENT libxxc
+    )
+
+    install(DIRECTORY include/
+        DESTINATION include/xxc
+        COMPONENT libxxc-headers
+    )
 endif()

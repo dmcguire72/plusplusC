@@ -167,60 +167,39 @@ if (XXC_BUILD_DEMO)
         set(XXC_DEMO_LIB xxc::xxc_shared)
     endif()
 
-    set_source_files_properties(
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/app-demo.ppc"
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/socket-demo.ppc"
-        "${CMAKE_CURRENT_SOURCE_DIR}/examples/http-demo.ppc"
-        PROPERTIES LANGUAGE C
-    )
+    function(xxc_add_demo name source)
+        set(_xxc_demo_source "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
 
-    add_executable(xxc_demo_app "${CMAKE_CURRENT_SOURCE_DIR}/examples/app-demo.ppc" ${XXC_EXEC_STARTUP} ${XXC_EXEC_CRT0})
-    set_target_properties(xxc_demo_app PROPERTIES OUTPUT_NAME app)
-    if (XXC_DEMO_USES_SHARED)
-        target_compile_definitions(xxc_demo_app PRIVATE XXC_USING_SHARED_LIB)
-    endif()
-    target_link_libraries(xxc_demo_app PRIVATE ${XXC_DEMO_LIB})
-    if (XXC_DEMO_USES_SHARED)
-        set_target_properties(xxc_demo_app PROPERTIES
-            BUILD_RPATH "${CMAKE_BINARY_DIR}"
-            INSTALL_RPATH "$ORIGIN"
+        set_source_files_properties("${_xxc_demo_source}" PROPERTIES LANGUAGE C)
+
+        add_executable(
+            xxc_demo_${name}
+            "${_xxc_demo_source}"
+            ${XXC_EXEC_STARTUP}
+            ${XXC_EXEC_CRT0}
         )
-    endif()
-
-    xxc_freestanding_compile_options(xxc_demo_app PRIVATE)
-    xxc_freestanding_link_options(xxc_demo_app)
-
-    add_executable(xxc_demo_socket "${CMAKE_CURRENT_SOURCE_DIR}/examples/socket-demo.ppc" ${XXC_EXEC_STARTUP} ${XXC_EXEC_CRT0})
-    set_target_properties(xxc_demo_socket PROPERTIES OUTPUT_NAME socket)
-    if (XXC_DEMO_USES_SHARED)
-        target_compile_definitions(xxc_demo_socket PRIVATE XXC_USING_SHARED_LIB)
-    endif()
-    target_link_libraries(xxc_demo_socket PRIVATE ${XXC_DEMO_LIB})
-    if (XXC_DEMO_USES_SHARED)
-        set_target_properties(xxc_demo_socket PROPERTIES
-            BUILD_RPATH "${CMAKE_BINARY_DIR}"
-            INSTALL_RPATH "$ORIGIN"
+        set_target_properties(xxc_demo_${name} PROPERTIES
+            OUTPUT_NAME ${name}
         )
-    endif()
 
-    xxc_freestanding_compile_options(xxc_demo_socket PRIVATE)
-    xxc_freestanding_link_options(xxc_demo_socket)
+        if (XXC_DEMO_USES_SHARED)
+            target_compile_definitions(xxc_demo_${name} PRIVATE XXC_USING_SHARED_LIB)
+            set_target_properties(xxc_demo_${name} PROPERTIES
+                BUILD_RPATH "${CMAKE_BINARY_DIR}"
+                INSTALL_RPATH "$ORIGIN"
+            )
+        endif()
 
-    add_executable(xxc_demo_http "${CMAKE_CURRENT_SOURCE_DIR}/examples/http-demo.ppc" ${XXC_EXEC_STARTUP} ${XXC_EXEC_CRT0})
-    set_target_properties(xxc_demo_http PROPERTIES OUTPUT_NAME http)
-    if (XXC_DEMO_USES_SHARED)
-        target_compile_definitions(xxc_demo_http PRIVATE XXC_USING_SHARED_LIB)
-    endif()
-    target_link_libraries(xxc_demo_http PRIVATE ${XXC_DEMO_LIB})
-    if (XXC_DEMO_USES_SHARED)
-        set_target_properties(xxc_demo_http PROPERTIES
-            BUILD_RPATH "${CMAKE_BINARY_DIR}"
-            INSTALL_RPATH "$ORIGIN"
-        )
-    endif()
+        target_link_libraries(xxc_demo_${name} PRIVATE ${XXC_DEMO_LIB})
+        xxc_freestanding_compile_options(xxc_demo_${name} PRIVATE)
+        xxc_freestanding_link_options(xxc_demo_${name})
+    endfunction()
 
-    xxc_freestanding_compile_options(xxc_demo_http PRIVATE)
-    xxc_freestanding_link_options(xxc_demo_http)
+    xxc_add_demo(app    examples/app-demo.ppc)
+    xxc_add_demo(socket examples/socket-demo.ppc)
+    xxc_add_demo(http   examples/http-demo.ppc)
+    xxc_add_demo(hello  examples/hello-world.ppc)
+    xxc_add_demo(echo  examples/echo.ppc)
 endif()
 
 set(CPACK_GENERATOR "DEB")

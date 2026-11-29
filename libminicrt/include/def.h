@@ -5,8 +5,6 @@
 #ifndef DEF_H
 #define DEF_H
 
-#define __NORETURN__ while (1) (void)0;
-
 #if defined(__linux__) || defined(__FreeBSD__)
     #define XXC_RAWSYS 1
 #endif
@@ -43,6 +41,15 @@
     #define XXC_USED
     #define XXC_PRINTF_VALIDATE(fmt, args)
 #endif
+
+#if defined(_MSC_VER) && !defined(__clang__)
+    #include <intrin.h>
+    #define XXC_TRAP() __fastfail(7)
+#else
+    #define XXC_TRAP() __builtin_trap()
+#endif
+
+#define __NORETURN__ XXC_TRAP(); while (1) (void)0;
 
 #if defined(__has_attribute)
     #if __has_attribute(no_stack_protector)
@@ -240,25 +247,45 @@ typedef i16 s16;
 typedef i32 s32;
 typedef i64 s64;
 
-#define INT8_MIN   (-128)
-#define INT8_MAX   127
-#define UINT8_MAX  255
+#define INT8_MIN    (-128)
+#define INT8_MAX    127
+#define UINT8_MAX   255U
 
-#define INT16_MIN  (-32767 - 1)
-#define INT16_MAX  32767
-#define UINT16_MAX 65535
+#define INT16_MIN   (-32767 - 1)
+#define INT16_MAX   32767
+#define UINT16_MAX  65535U
 
-#define INT32_MIN  (-2147483647 - 1)
-#define INT32_MAX  2147483647
-#define UINT32_MAX 4294967295U
+#define INT32_MIN   (-2147483647 - 1)
+#define INT32_MAX   2147483647
+#define UINT32_MAX  4294967295U
 
-#define INT64_MIN  (-9223372036854775807LL - 1)
-#define INT64_MAX  9223372036854775807LL
-#define UINT64_MAX 18446744073709551615ULL
+#define INT64_MIN   (-9223372036854775807LL - 1)
+#define INT64_MAX   9223372036854775807LL
+#define UINT64_MAX  18446744073709551615ULL
 
-#define INTMAX_MIN INT64_MIN
-#define INTMAX_MAX INT64_MAX
+#define INTMAX_MIN  INT64_MIN
+#define INTMAX_MAX  INT64_MAX
 #define UINTMAX_MAX UINT64_MAX
+
+#if defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__)
+    #define INTPTR_MIN  INT64_MIN
+    #define INTPTR_MAX  INT64_MAX
+    #define UINTPTR_MAX UINT64_MAX
+
+    #define PTRDIFF_MIN INT64_MIN
+    #define PTRDIFF_MAX INT64_MAX
+
+    #define SIZE_MAX UINT64_MAX
+#else
+    #define INTPTR_MIN  INT32_MIN
+    #define INTPTR_MAX  INT32_MAX
+    #define UINTPTR_MAX UINT32_MAX
+
+    #define PTRDIFF_MIN INT32_MIN
+    #define PTRDIFF_MAX INT32_MAX
+
+    #define SIZE_MAX UINT32_MAX
+#endif
 
 #ifndef __func__
     #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L

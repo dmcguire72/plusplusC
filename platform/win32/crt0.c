@@ -33,7 +33,7 @@ void freeArgs(void)
     FreeArgvA(argc, argv);
 }
 
-XXC_NORETURN void start(void)
+XXC_NORETURN void mainCRTStartup(void)
 {
     __xxc_ssp_init();
     argv = GetArgvA(&argc);

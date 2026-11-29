@@ -6,6 +6,8 @@
 #include <mem.h>
 XXC_NO_SSP_BEGIN
 
+#define XXC_AMD64_SET_FSBASE 129L
+#define XXC_GRND_NONBLOCK 1
 
 #define AT_NULL   0
 #define AT_PHDR   3
@@ -198,7 +200,7 @@ static XXC_NO_SSP void set_thread_pointer(void *tp)
 {
 #if defined(__x86_64__) && defined(__FreeBSD__)
     unsigned long base = (unsigned long)tp;
-    (void)syscall(XXC_SYS_sysarch, 129L /* AMD64_SET_FSBASE */, (long)&base);
+    (void)syscall(XXC_SYS_sysarch, XXC_AMD64_SET_FSBASE, (long)&base);
 #elif defined(__x86_64__)
     (void)syscall(__NR_arch_prctl, 0x1002L, (long)tp);
 #elif defined(__i386__)
@@ -393,7 +395,7 @@ static XXC_NO_SSP void ssp_seed(const unsigned long *av)
     if (r == 0)
     {
         uintptr_t tmp = 0;
-        if (sys_getrandom(&tmp, sizeof(tmp), 1 /* GRND_NONBLOCK */) == (long)sizeof(tmp))
+        if (sys_getrandom(&tmp, sizeof(tmp), XXC_GRND_NONBLOCK) == (long)sizeof(tmp))
             r = tmp;
     }
     if (r != 0)

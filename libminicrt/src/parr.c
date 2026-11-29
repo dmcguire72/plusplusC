@@ -176,3 +176,69 @@ void parr_free_dstr(parr_t *dsArr)
     }
     parr_free(dsArr);
 }
+
+parr_window_t parr_window_open(parr_t *parent, size_t offset, size_t len)
+{
+    parr_window_t window = {0, 0, 0};
+
+    if (parent == nullptr || parent->data == nullptr)
+        return window;
+
+    if (offset > parent->len || len > parent->len - offset)
+        return window;
+
+    window.data = parent->data + offset;
+    window.len = len;
+    window.cap = len;
+
+    return window;
+}
+
+parr_window_t parr_window_slice(const parr_window_t *window, size_t offset, size_t len)
+{
+    parr_window_t slice = {0, 0, 0};
+
+    if (window == nullptr || window->data == nullptr)
+        return slice;
+
+    if (offset > window->len || len > window->len - offset)
+        return slice;
+
+    slice.data = window->data + offset;
+    slice.len = len;
+    slice.cap = len;
+
+    return slice;
+}
+
+void **parr_window_at(parr_window_t *window, size_t index)
+{
+    if (window == nullptr || window->data == nullptr || index >= window->len)
+        return nullptr;
+
+    return &window->data[index];
+}
+
+void parr_window_close(parr_window_t *window)
+{
+    if (window == nullptr)
+        return;
+
+    window->data = nullptr;
+    window->len = 0;
+    window->cap = 0;
+}
+
+parr_t parr_window_as_parr(const parr_window_t *window)
+{
+    parr_t view = {0};
+
+    if (window == nullptr)
+        return view;
+
+    view.data = window->data;
+    view.len = window->len;
+    view.cap = window->cap;
+
+    return view;
+}

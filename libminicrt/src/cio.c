@@ -119,7 +119,7 @@ static int raw_putchar(int c, unsigned int stream)
     return c;
 }
 
-int print(const char *str, unsigned int stream)
+static int print(unsigned int stream, const char *str)
 {
     crt_lock_t *lock = sio_lock_for(stream);
 
@@ -130,7 +130,7 @@ int print(const char *str, unsigned int stream)
     return r;
 }
 
-int putchar(int c, unsigned int stream)
+int fputc(int c, unsigned int stream)
 {
     crt_lock_t *lock = sio_lock_for(stream);
 
@@ -141,84 +141,111 @@ int putchar(int c, unsigned int stream)
     return r;
 }
 
-int vprintf(const char *fmt, va_list args, unsigned int stream)
+int putchar(int c)
 {
-    va_list args_copy;
-    va_copy(args_copy, args);
+    return fputc(c, SIOOUT);
+}
 
-    int len = vsnprintf(nullptr, 0, fmt, args);
-    /* GCOV_EXCL_START */
-    if (len < 0)
-    {
-        va_end(args_copy);
-        return len;
-    }
-    /* GCOV_EXCL_STOP */
-
-    size_t size = (size_t)len + 1;
-    char *buf = nullptr;
+int vfprintf(unsigned int stream, const char *fmt, va_list args)
+{
+    char stack_buf[PRINTF_STACK_BUF_SIZE];
+    char *buf = stack_buf;
     bool owns_buf = false;
 
-    if (size < PRINTF_STACK_BUF_SIZE) 
-    {
-        buf = alloca(size);
-    } 
-    else 
+    va_list count_args;
+    va_copy(count_args, args);
+
+    int len = vsnprintf(nullptr, 0, fmt, count_args);
+
+    va_end(count_args);
+
+    if (len < 0)
+        return len;
+
+    size_t size = (size_t)len + 1;
+
+    if (size > sizeof(stack_buf))
     {
         buf = (char *)malloc(size);
+
+        if (!buf)
+            return -1;
+
         owns_buf = true;
     }
 
-    if (buf) 
-    {
-        vsnprintf(buf, size, fmt, args_copy);
+    va_list write_args;
+    va_copy(write_args, args);
 
-        print(buf, stream);
+    int written = vsnprintf(buf, size, fmt, write_args);
+
+    va_end(write_args);
+
+    if (written < 0 || written != len)
+    {
+        if (owns_buf)
+            free(buf);
+
+        return -1;
     }
 
-    if (owns_buf) 
+    int result = print(stream, buf);
+
+    if (owns_buf)
         free(buf);
 
-    va_end(args_copy);
-    return len;
+    if (result < 0)
+        return -1;
+
+    return written;
+}
+
+int vprintf(const char *fmt, va_list args)
+{
+    return vfprintf(SIOOUT, fmt, args);
 }
 
 int printf(const char *fmt, ...)
 {
     va_list args;
     va_start(args, fmt);
-    int ret = vprintf(fmt, args, SIOOUT);
+    int result = vprintf(fmt, args);
     va_end(args);
-    return ret;
+    return result;
 }
 
-int puts(const char *str, unsigned int stream)
+int fputs(const char *str, unsigned int stream)
 {
-    crt_lock_t *lock = sio_lock_for(stream);
+    return print(stream, str);
+}
+
+int puts(const char *str)
+{
+    crt_lock_t *lock = sio_lock_for(SIOOUT);
 
     __crt_lock_acquire(lock);
 
-    int r = raw_print(str, stream);
+    int r = raw_print(str, SIOOUT);
 
-    if (r == 1)
-        r = raw_putchar('\n', stream);
+    if (r >= 0)
+        r = raw_putchar('\n', SIOOUT);
 
     __crt_lock_release(lock);
 
     return r;
 }
 
-int puts_ds(dstr_t *s, unsigned int stream)
+int fputs_ds(dstr_t *s, unsigned int stream)
 {
-    return puts(s->data, stream);
+    return fputs(s->data, stream);
 }
 
-int print_ds(dstr_t *s, unsigned int stream)
+int puts_ds(dstr_t *s)
 {
-    return print(s->data, stream);
+    return puts(s->data);
 }
 
-void print_parr_c_string(const parr_t *csArr, unsigned int stream)
+void fprint_parr_c_string(unsigned int stream, const parr_t *csArr)
 {
     if (csArr == nullptr) return;
 
@@ -238,12 +265,18 @@ void print_parr_c_string(const parr_t *csArr, unsigned int stream)
     }
 
     dstr_append_char(&out, ']');
+    dstr_append_char(&out, '\n');
 
-    puts(out.data, stream);
+    fputs(out.data, stream);
     dstr_free(&out);
 }
 
-void print_parr_dstr(const parr_t *dsArr, unsigned int stream)
+void print_parr_c_string(const parr_t *csArr)
+{
+    fprint_parr_c_string(SIOOUT, csArr);
+}
+
+void fprint_parr_dstr(unsigned int stream, const parr_t *dsArr)
 {
     if (dsArr == nullptr) return;
 
@@ -265,7 +298,13 @@ void print_parr_dstr(const parr_t *dsArr, unsigned int stream)
     }
 
     dstr_append_char(&out, ']');
+    dstr_append_char(&out, '\n');
 
-    puts(out.data, stream);
+    fputs(out.data, stream);
     dstr_free(&out);
+}
+
+void print_parr_dstr(const parr_t *dsArr)
+{
+    fprint_parr_dstr(SIOOUT, dsArr);
 }

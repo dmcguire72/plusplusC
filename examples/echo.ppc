@@ -1,0 +1,16 @@
+#include <parr.h>
+#include <ios.pph>
+
+int program(parr_t csArgs)
+{
+    parr_window_t w_trimmedArgs = parr_window_tail(&csArgs);
+    Stream *s_cout = cout();
+
+    for (int i = 0; i < w_trimmedArgs.len; i++)
+    {
+        CALL(s_cout, fprintf, "%s ", w_trimmedArgs.data[i]);
+    }
+
+    parr_window_close(&w_trimmedArgs);
+    return 0;
+}

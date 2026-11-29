@@ -40,6 +40,8 @@ size_t malloc_usable_size(void *p)
 #if !defined(_WIN32)
 #include <xxc_sys.h>
 #endif
+#define ALLOC_IMPL
+#define ALLOC_CLASSIFIER static inline
 #include <sys_alloc.h>
 
 void *malloc(size_t size) 

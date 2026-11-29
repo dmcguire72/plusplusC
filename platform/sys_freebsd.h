@@ -85,6 +85,21 @@ typedef struct {
 #ifndef FUTEX_WAKE_PRIVATE
 #define FUTEX_WAKE_PRIVATE (FUTEX_WAKE | FUTEX_PRIVATE_FLAG)
 #endif
+#ifndef FUTEX_WAIT_BITSET
+#define FUTEX_WAIT_BITSET 9
+#endif
+#ifndef FUTEX_WAKE_BITSET
+#define FUTEX_WAKE_BITSET 10
+#endif
+#ifndef FUTEX_PRIVATE_FLAG
+#define FUTEX_PRIVATE_FLAG 128
+#endif
+#ifndef FUTEX_CLOCK_REALTIME
+#define FUTEX_CLOCK_REALTIME 256
+#endif
+#ifndef FUTEX_BITSET_MATCH_ANY
+#define FUTEX_BITSET_MATCH_ANY 0xffffffff
+#endif
 
 #define XXC_UMTX_OP_WAIT_UINT          11
 #define XXC_UMTX_OP_WAIT_UINT_PRIVATE  15
@@ -107,6 +122,7 @@ typedef struct {
 
 #define XXC_EINTR      4
 #define XXC_ENOMEM    12
+#define XXC_EINVAL    22
 #define XXC_EAGAIN    35
 #define XXC_ETIMEDOUT 60
 #define XXC_ENOSYS    78
@@ -127,6 +143,15 @@ long sys_openat(int dirfd, const char *path, int flags, int mode);
 void sys_exit(int status);
 void* sys_mmap(void *addr, size_t length, int prot, int flags, int fd, size_t offset);
 int sys_munmap(void *addr, size_t length);
+
+#define XXC_UMTX_ABSTIME 0x01
+
+typedef struct {
+    xxc_timespec_t _timeout;
+    u32            _flags;
+    u32            _clockid;
+} xxc_umtx_time_t;
+
 long sys_futex(int *uaddr, int op, int val, const void *timeout, int *uaddr2, int val3);
 
 int  sys_mprotect(void *addr, size_t length, int prot);

@@ -14,6 +14,12 @@ typedef struct {
     size_t cap;
 } parr_t;
 
+typedef struct {
+    void **data;
+    size_t len;
+    size_t cap;
+} parr_window_t;
+
 parr_t parr_new(const void **init, size_t init_len);
 
 void parr_append(parr_t *arr, const void **append, size_t append_len);
@@ -33,5 +39,24 @@ void parr_free_c_strings(parr_t *arr);
 void parr_free_dstr(parr_t *arr);
 
 void parr_free(parr_t *arr);
+
+
+
+parr_window_t parr_window_open(parr_t *parent, size_t offset, size_t len);
+
+parr_window_t parr_window_slice(const parr_window_t *window, size_t offset, size_t len);
+
+inline parr_window_t parr_window_tail(parr_t *parent)
+{
+    
+    return parr_window_open(parent, parent && parent->len > 0 ? 1 : 0,
+                            parent && parent->len > 0 ? parent->len - 1 : 0);
+}
+
+void **parr_window_at(parr_window_t *window, size_t index);
+
+void parr_window_close(parr_window_t *window);
+
+parr_t parr_window_as_parr(const parr_window_t *window);
 
 #endif /* PARR_H */

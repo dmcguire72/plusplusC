@@ -235,7 +235,7 @@ static void allow_add(http_buf_t *b, const char *m)
     http_buf_puts(b, m);
 }
 
-static void send_simple(HTTPResponse *res, int code)
+static void send_simple(HTTPResponse *res, http_status_code_t code)
 {
     char body[96];
     int n = snprintf(body, sizeof(body), "%d %s\n", code, http_status_text(code));

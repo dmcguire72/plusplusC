@@ -18,7 +18,7 @@ int program(parr_t csArgs)
     SCOPED_NEW(Display, disp);
     if (!display_init(disp))
     {
-        print("Failed to initialize GOP framebuffer\n", SIOERR);
+        fputs("Failed to initialize GOP framebuffer\n", SIOERR);
         return 1;
     }
 

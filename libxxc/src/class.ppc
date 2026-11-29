@@ -26,9 +26,9 @@ static u32 class_bucket(const char *name)
 /* GCOV_EXCL_START */
 static XXC_NORETURN void class_collision(const Class *cls)
 {
-    print("xxc: class name collision: '", SIOERR);
-    print(cls->name, SIOERR);
-    print("' is defined twice with different sizes\n", SIOERR);
+    fputs("xxc: class name collision: '", SIOERR);
+    fputs(cls->name, SIOERR);
+    fputs("' is defined twice with different sizes\n", SIOERR);
     _exit(127);
 }
 /* GCOV_EXCL_STOP */

@@ -12,7 +12,7 @@ XXC_USED uintptr_t __stack_chk_guard = XXC_SSP_DEFAULT & ~(uintptr_t)0xff;
 
 XXC_NORETURN XXC_USED XXC_NO_SSP void __stack_chk_fail(void)
 {
-    puts("*** stack smashing detected ***: terminated\n", SIOERR);
+    fputs("*** stack smashing detected ***: terminated\n", SIOERR);
     _exit(134);
 }
 
@@ -128,7 +128,7 @@ XXC_USED XXC_NO_SSP void __xxc_ssp_init(void) {}
 
 XXC_NORETURN XXC_USED XXC_NO_SSP void __cdecl __report_gsfailure(void)
 {
-    puts("*** stack buffer overrun detected ***: terminated\n", SIOERR);
+    fputs("*** stack buffer overrun detected ***: terminated\n", SIOERR);
     _exit(0xC0000409u & 0xff);
 }
 
@@ -143,7 +143,7 @@ XXC_USED XXC_NO_SSP void XXC_FASTCALL __security_check_cookie(uintptr_t cookie)
 XXC_NORETURN XXC_USED XXC_NO_SSP void __report_gsfailure(uintptr_t stack_cookie)
 {
     (void)stack_cookie;
-    puts("*** stack buffer overrun detected ***: terminated\n", SIOERR);
+    fputs("*** stack buffer overrun detected ***: terminated\n", SIOERR);
     _exit(0xC0000409u & 0xff);
 }
 

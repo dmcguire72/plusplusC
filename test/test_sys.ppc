@@ -69,9 +69,9 @@ static void fini_late(void)  __attribute__((destructor));
 static void fini_mid(void)   __attribute__((destructor(200)));
 static void fini_early(void) __attribute__((destructor(150)));
 
-static void fini_late(void)  { if (g_fini_trace) putchar('3', SIOOUT); }
-static void fini_mid(void)   { if (g_fini_trace) putchar('2', SIOOUT); }
-static void fini_early(void) { if (g_fini_trace) putchar('1', SIOOUT); }
+static void fini_late(void)  { if (g_fini_trace) putchar('3'); }
+static void fini_mid(void)   { if (g_fini_trace) putchar('2'); }
+static void fini_early(void) { if (g_fini_trace) putchar('1'); }
 
 static bool test_preinit_array_runs_before_init_array(void)
 {
@@ -80,7 +80,7 @@ static bool test_preinit_array_runs_before_init_array(void)
     return true;
 }
 
-static void atexit_mark(void) { if (g_fini_trace) putchar('A', SIOOUT); }
+static void atexit_mark(void) { if (g_fini_trace) putchar('A'); }
 
 static int child_exit_runs_destructors(void *arg)
 {

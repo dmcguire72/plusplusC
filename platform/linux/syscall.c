@@ -5,6 +5,7 @@
 #include "../sys_linux.h"
 XXC_NO_SSP_BEGIN
 
+#define XXC_F_GETFD 1L
 
 long sys_write(int fd, const void *buf, size_t count)
 {
@@ -74,7 +75,7 @@ long sys_dup2(int oldfd, int newfd)
 {
     if (oldfd == newfd)
     {
-        long r = syscall(__NR_fcntl, (long)oldfd, 1L /* F_GETFD */);
+        long r = syscall(__NR_fcntl, (long)oldfd, XXC_F_GETFD);
         return r < 0 ? r : (long)newfd;
     }
     return syscall(__NR_dup3, (long)oldfd, (long)newfd, 0L);

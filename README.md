@@ -2,7 +2,7 @@
 
 C with "classes"
 
-++C is a CRT and OOP framework for C. It provides "Classes" via macros, and other features expected from a common CRT. It is not C standard compliant. It requires no dependencies (other than win32 APIs or Linux/FreeBSD syscalls)
+++C is a CRT and OOP framework for C. It provides "Classes" via macros, and other features expected from a common CRT. It is not C standard compliant. It requires no dependencies (other than win32's socket & kernel APIs or Linux/FreeBSD syscalls)
 
 ## Usage
 
@@ -68,24 +68,23 @@ int program(parr_t csArgs)
 
 ### Prerequisites
 
-- Linux (x86_64, x86, aarch64)
+- Linux v2.4.0+ (x86_64, x86, aarch64)
   - CMake 3.25+ / GNU Make
   - GCC 13+ or Clang 16+
   - as / GNU Assembler / GCC / Clang
-- FreeBSD (x86_64, aarch64)
+- FreeBSD 14.0+ (x86_64, aarch64)
   - CMake 3.25+ & Ninja (`pkg install cmake ninja`) / GNU Make
   - Clang + lld from the base system
   - aarch64 also links `libcompiler_rt` (in base) for 128-bit `long double` helpers
-- Windows (x86_64, x86, aarch64)
+- Windows Vista or later (x86_64, x86, aarch64)
   - CMake 3.25+ (Usually bundled with MSVC)
   - MSVC 2022+ or Clang (targeting MinGW or MSVC ABI)
-  - Windows Vista+ win32 API
+  - Windows Vista+ win32 API (WS2_32.dll, KERNEL32.dll)
 
 Linux
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
-
 cmake --build build
 
 # make can be used (without cmake)
@@ -197,7 +196,7 @@ signal(SIGINT, SIG_IGN);
 
 ```c
 #include <files.pph>
-#include <ios.pph> // for cerr()
+#include <ios.pph> // for cout() & cerr()
 
 void fwrite_demo(void)
 {
