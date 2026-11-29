@@ -1,4 +1,4 @@
-// ++C C Runtime Library (libminicrt) | Platform (Linux v2.4.0, FreeBSD v1.0-RELEASE, NT_x86 4.0+, NT_x64 5.2+)
+// ++C C Runtime Library (libminicrt) | ++C Allocator (Linux v2.4.0, FreeBSD v1.0-RELEASE, NT_x86 4.0+, NT_x64 5.2+)
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 

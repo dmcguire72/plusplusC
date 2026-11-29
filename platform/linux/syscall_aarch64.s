@@ -1,4 +1,4 @@
-// ++C C Runtime Library (libminicrt) | Platform (Linux)
+// ++C C Runtime Library (libminicrt) | Platform -- Syscalls (Linux)
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 

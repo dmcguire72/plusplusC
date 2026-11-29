@@ -1,4 +1,4 @@
-// ++C C Runtime Library (libminicrt) | Platform (win32)
+// ++C C Runtime Library (libminicrt) | Platform -- shell32-less cmdline helpers (win32)
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 

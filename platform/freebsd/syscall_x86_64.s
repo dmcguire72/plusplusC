@@ -1,4 +1,4 @@
-// ++C C Runtime Library (libminicrt) | Platform (FreeBSD x86_64)
+// ++C C Runtime Library (libminicrt) | Platform -- Syscalls (FreeBSD x86_64)
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 
