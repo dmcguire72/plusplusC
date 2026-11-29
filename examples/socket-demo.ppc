@@ -121,7 +121,7 @@ IMPLEMENT(SocketDemo, void, run_server, (void *self))
         return;
     }
 
-    CALL(cout(), fprintln, "[Server] Waiting for a connection...");
+    CALL(cout(), fputs, "[Server] Waiting for a connection...");
     
     atomic_bool_store(&g_server_ready, true);
 
@@ -130,7 +130,7 @@ IMPLEMENT(SocketDemo, void, run_server, (void *self))
 
     if (client != nullptr)
     {
-        CALL(cout(), fprintln, "[Server] Client connected!");
+        CALL(cout(), fputs, "[Server] Client connected!");
 
         CALL(client, fprint, "Welcome to the ++C Server!");
 
@@ -158,11 +158,11 @@ IMPLEMENT(SocketDemo, void, run_client, (void *self))
     
     if (conn == nullptr)
     {
-        CALL(cout(), fprintln, "[Client] Connection failed.");
+        CALL(cout(), fputs, "[Client] Connection failed.");
         return;
     }
 
-    CALL(cout(), fprintln, "[Client] Connected!");
+    CALL(cout(), fputs, "[Client] Connected!");
 
     char buf[256] = {0};
     CALL(conn, read, buf, sizeof(buf) - 1);

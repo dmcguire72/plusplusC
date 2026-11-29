@@ -1,0 +1,648 @@
+#include <def.h>
+#include <alloc.h>
+#include <mem.h>
+#include <str.h>
+#include <parr.h>
+#include <proc.h>
+#include <ios.pph>
+#include <files.pph>
+
+#define CAT_BUF_SIZE  ((size_t)65536)
+#define LINE_BUF_SIZE 20
+#define LINE_END_IDX  17
+#define LINE_TAB_IDX  18
+#define LINE_TERM_IDX 19
+
+typedef struct {
+    bool number;
+    bool number_nonblank;
+    bool show_ends;
+    bool squeeze_blank;
+    bool show_tabs;
+    bool show_nonprinting;
+} cat_opts_t;
+
+typedef struct {
+    cat_opts_t opts;
+    int        newlines;
+    char       line_buf[LINE_BUF_SIZE];
+    int        line_start;
+    int        line_print;
+    char      *inbuf;
+    char      *outbuf;
+    size_t     buf_cap;
+    size_t     out_len;
+} cat_state_t;
+
+static void print_help(const char *prog)
+{
+    CALL(cout(), fprintf,
+         "Usage: %s [OPTION]... [FILE]...\n"
+         "Concatenate FILE(s) to standard output.\n\n"
+         "With no FILE, or when FILE is -, read standard input.\n\n",
+         prog);
+    CALL(cout(), fprint,
+         "  -A, --show-all           equivalent to -vET\n"
+         "  -b, --number-nonblank    number nonempty output lines, overrides -n\n"
+         "  -e                       equivalent to -vE\n"
+         "  -E, --show-ends          display $ or ^M$ at end of each line\n"
+         "  -n, --number             number all output lines\n"
+         "  -s, --squeeze-blank      suppress repeated empty output lines\n"
+         "  -t                       equivalent to -vT\n"
+         "  -T, --show-tabs          display TAB characters as ^I\n"
+         "  -u                       (ignored)\n"
+         "  -v, --show-nonprinting   use ^ and M- notation, except for LFD and TAB\n"
+         "      --help               display this help and exit\n"
+         "      --version            output version information and exit\n\n");
+    CALL(cout(), fprintf,
+         "Examples:\n"
+         "  %s f - g  Output f's contents, then standard input, then g's contents.\n"
+         "  %s        Copy standard input to standard output.\n",
+         prog, prog);
+}
+
+static void print_version(void)
+{
+    CALL(cout(), fputs, "cat (plusplusC) 0.1.0");
+}
+
+static i64 read_chunk(Stream *in, char *buf, size_t cap)
+{
+    for (;;)
+    {
+        i64 r = CALL(in, read, buf, cap);
+#if defined(XXC_RAWSYS)
+        if (r == -PROC_EINTR)
+            continue;
+#endif
+        return r;
+    }
+}
+
+static bool write_all(Stream *out, const char *buf, size_t len)
+{
+    size_t off = 0;
+
+    while (off < len)
+    {
+        i64 w = CALL(out, write, buf + off, len - off);
+        if (w < 0)
+        {
+#if defined(XXC_RAWSYS)
+            if (w == -PROC_EINTR)
+                continue;
+#endif
+            return false;
+        }
+        if (w == 0)
+            return false;
+
+        off += (size_t)w;
+    }
+
+    return true;
+}
+
+static void report_read_error(const char *prog, const char *name, i64 err)
+{
+    const char *label = (strcmp(name, "-") == 0) ? "standard input" : name;
+#if defined(XXC_RAWSYS)
+#define XXC_CATEX_EISDIR 21
+    if (err == -XXC_CATEX_EISDIR)
+    {
+        CALL(cerr(), fprintf, "%s: %s: Is a directory\n", prog, label);
+        return;
+    }
+#else
+    (void)err;
+#endif
+    CALL(cerr(), fprintf, "%s: %s: read error\n", prog, label);
+}
+
+static void report_write_error(const char *prog)
+{
+    CALL(cerr(), fprintf, "%s: write error\n", prog);
+}
+
+static bool flush_out(cat_state_t *st, const char *prog)
+{
+    if (st->out_len == 0)
+        return true;
+
+    bool ok = write_all(cout(), st->outbuf, st->out_len);
+    st->out_len = 0;
+
+    if (!ok)
+        report_write_error(prog);
+
+    return ok;
+}
+
+static bool emit_byte(cat_state_t *st, const char *prog, char c)
+{
+    if (st->out_len >= st->buf_cap)
+    {
+        if (!flush_out(st, prog))
+            return false;
+    }
+
+    st->outbuf[st->out_len++] = c;
+    return true;
+}
+
+static bool emit_bytes(cat_state_t *st, const char *prog, const char *s, size_t len)
+{
+    if (st->out_len + len > st->buf_cap)
+    {
+        if (!flush_out(st, prog))
+            return false;
+    }
+
+    if (len > st->buf_cap)
+    {
+        if (!write_all(cout(), s, len))
+        {
+            report_write_error(prog);
+            return false;
+        }
+        return true;
+    }
+
+    memcpy(st->outbuf + st->out_len, s, len);
+    st->out_len += len;
+    return true;
+}
+
+static void init_line_num(cat_state_t *st)
+{
+    for (int i = 0; i < LINE_END_IDX; i++)
+        st->line_buf[i] = ' ';
+
+    st->line_buf[LINE_END_IDX]  = '0';
+    st->line_buf[LINE_TAB_IDX]  = '\t';
+    st->line_buf[LINE_TERM_IDX] = '\0';
+    st->line_start = LINE_END_IDX;
+    st->line_print = LINE_END_IDX - 5;
+}
+
+static bool emit_line_num(cat_state_t *st, const char *prog)
+{
+    int idx = LINE_END_IDX;
+
+    do
+    {
+        if (st->line_buf[idx]++ < '9')
+            return emit_bytes(st, prog, st->line_buf + st->line_print,
+                              (size_t)(LINE_TERM_IDX - st->line_print));
+        st->line_buf[idx--] = '0';
+    } while (idx >= st->line_start);
+
+    if (st->line_start > 0)
+        st->line_buf[--st->line_start] = '1';
+    else
+        st->line_buf[0] = '>';
+
+    if (st->line_start < st->line_print)
+        st->line_print--;
+
+    return emit_bytes(st, prog, st->line_buf + st->line_print,
+                      (size_t)(LINE_TERM_IDX - st->line_print));
+}
+
+static bool cat_simple(Stream *in, char *buf, size_t cap, const char *prog, const char *name, bool *write_err)
+{
+    for (;;)
+    {
+        i64 n = read_chunk(in, buf, cap);
+        if (n < 0)
+        {
+            report_read_error(prog, name, n);
+            return false;
+        }
+        if (n == 0)
+            return true;
+
+        if (!write_all(cout(), buf, (size_t)n))
+        {
+            report_write_error(prog);
+            *write_err = true;
+            return false;
+        }
+    }
+}
+
+static bool cat_cooked(cat_state_t *st, Stream *in, const char *prog, const char *name, bool *write_err)
+{
+    bool pending_cr = false;
+
+    for (;;)
+    {
+        if (!flush_out(st, prog))
+        {
+            *write_err = true;
+            return false;
+        }
+
+        i64 n = read_chunk(in, st->inbuf, st->buf_cap);
+        if (n < 0)
+        {
+            if (pending_cr)
+            {
+                if (!emit_byte(st, prog, '\r'))
+                {
+                    *write_err = true;
+                    return false;
+                }
+            }
+            if (!flush_out(st, prog))
+            {
+                *write_err = true;
+                return false;
+            }
+            report_read_error(prog, name, n);
+            return false;
+        }
+        if (n == 0)
+        {
+            if (pending_cr)
+            {
+                if (!emit_byte(st, prog, '\r'))
+                {
+                    *write_err = true;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        for (i64 i = 0; i < n; i++)
+        {
+            u8 ch = (u8)st->inbuf[i];
+
+            if (ch == '\n')
+            {
+                if (pending_cr)
+                {
+                    if (!emit_bytes(st, prog, "^M", 2))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                    pending_cr = false;
+                }
+
+                if (st->newlines < 3)
+                    st->newlines++;
+
+                if (st->newlines >= 2)
+                {
+                    if (st->opts.squeeze_blank && st->newlines > 2)
+                        continue;
+
+                    if (st->opts.number && !st->opts.number_nonblank)
+                    {
+                        if (!emit_line_num(st, prog))
+                        {
+                            *write_err = true;
+                            return false;
+                        }
+                    }
+                }
+
+                if (st->opts.show_ends)
+                {
+                    if (!emit_byte(st, prog, '$'))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+
+                if (!emit_byte(st, prog, '\n'))
+                {
+                    *write_err = true;
+                    return false;
+                }
+                continue;
+            }
+
+            if (pending_cr)
+            {
+                if (!emit_byte(st, prog, '\r'))
+                {
+                    *write_err = true;
+                    return false;
+                }
+                pending_cr = false;
+            }
+
+            if (st->newlines >= 1)
+            {
+                if (st->opts.number)
+                {
+                    if (!emit_line_num(st, prog))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+                st->newlines = 0;
+            }
+
+            if (ch == '\t')
+            {
+                if (st->opts.show_tabs)
+                {
+                    if (!emit_bytes(st, prog, "^I", 2))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+                else
+                {
+                    if (!emit_byte(st, prog, '\t'))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+            }
+            else if (ch == '\r' && st->opts.show_ends && !st->opts.show_nonprinting)
+            {
+                pending_cr = true;
+            }
+            else if (st->opts.show_nonprinting)
+            {
+                if (ch >= 128)
+                {
+                    if (!emit_bytes(st, prog, "M-", 2))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                    ch -= 128;
+                }
+
+                if (ch < 32)
+                {
+                    char seq[2] = { '^', (char)(ch + 64) };
+                    if (!emit_bytes(st, prog, seq, 2))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+                else if (ch == 127)
+                {
+                    if (!emit_bytes(st, prog, "^?", 2))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+                else
+                {
+                    if (!emit_byte(st, prog, (char)ch))
+                    {
+                        *write_err = true;
+                        return false;
+                    }
+                }
+            }
+            else
+            {
+                if (!emit_byte(st, prog, (char)ch))
+                {
+                    *write_err = true;
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+int program(parr_t csArgs)
+{
+    static char dash[] = "-";
+    const char *prog = (csArgs.len > 0 && csArgs.data[0] != nullptr && ((const char *)csArgs.data[0])[0] != '\0')
+                       ? (const char *)csArgs.data[0]
+                       : "cat";
+
+    cat_opts_t opts = {0};
+    parr_t files = parr_new(nullptr, 0);
+    if (files.data == nullptr)
+    {
+        CALL(cerr(), fprintf, "%s: out of memory\n", prog);
+        return 1;
+    }
+
+    bool stop_opts = false;
+    for (size_t i = 1; i < csArgs.len; i++)
+    {
+        const char *arg = (const char *)csArgs.data[i];
+        if (arg == nullptr)
+            continue;
+
+        if (!stop_opts && arg[0] == '-' && arg[1] != '\0')
+        {
+            if (strcmp(arg, "--") == 0)
+            {
+                stop_opts = true;
+                continue;
+            }
+
+            if (arg[1] == '-')
+            {
+                if (strcmp(arg, "--show-all") == 0)
+                {
+                    opts.show_nonprinting = true;
+                    opts.show_ends = true;
+                    opts.show_tabs = true;
+                }
+                else if (strcmp(arg, "--number-nonblank") == 0)
+                {
+                    opts.number = true;
+                    opts.number_nonblank = true;
+                }
+                else if (strcmp(arg, "--show-ends") == 0)
+                {
+                    opts.show_ends = true;
+                }
+                else if (strcmp(arg, "--number") == 0)
+                {
+                    opts.number = true;
+                }
+                else if (strcmp(arg, "--squeeze-blank") == 0)
+                {
+                    opts.squeeze_blank = true;
+                }
+                else if (strcmp(arg, "--show-tabs") == 0)
+                {
+                    opts.show_tabs = true;
+                }
+                else if (strcmp(arg, "--show-nonprinting") == 0)
+                {
+                    opts.show_nonprinting = true;
+                }
+                else if (strcmp(arg, "--help") == 0)
+                {
+                    print_help(prog);
+                    parr_free(&files);
+                    return 0;
+                }
+                else if (strcmp(arg, "--version") == 0)
+                {
+                    print_version();
+                    parr_free(&files);
+                    return 0;
+                }
+                else
+                {
+                    CALL(cerr(), fprintf, "%s: unrecognized option '%s'\n"
+                                          "Try '%s --help' for more information.\n",
+                         prog, arg, prog);
+                    parr_free(&files);
+                    return 1;
+                }
+                continue;
+            }
+
+            for (size_t j = 1; arg[j] != '\0'; j++)
+            {
+                switch (arg[j])
+                {
+                    case 'A':
+                        opts.show_nonprinting = true;
+                        opts.show_ends = true;
+                        opts.show_tabs = true;
+                        break;
+                    case 'b':
+                        opts.number = true;
+                        opts.number_nonblank = true;
+                        break;
+                    case 'e':
+                        opts.show_nonprinting = true;
+                        opts.show_ends = true;
+                        break;
+                    case 'E':
+                        opts.show_ends = true;
+                        break;
+                    case 'n':
+                        opts.number = true;
+                        break;
+                    case 's':
+                        opts.squeeze_blank = true;
+                        break;
+                    case 't':
+                        opts.show_nonprinting = true;
+                        opts.show_tabs = true;
+                        break;
+                    case 'T':
+                        opts.show_tabs = true;
+                        break;
+                    case 'u':
+                        break;
+                    case 'v':
+                        opts.show_nonprinting = true;
+                        break;
+                    default:
+                        CALL(cerr(), fprintf, "%s: invalid option -- '%c'\n"
+                                              "Try '%s --help' for more information.\n",
+                             prog, (int)(unsigned char)arg[j], prog);
+                        parr_free(&files);
+                        return 1;
+                }
+            }
+            continue;
+        }
+
+        size_t prev = files.len;
+        parr_append_val(&files, csArgs.data[i]);
+        if (files.len != prev + 1)
+        {
+            CALL(cerr(), fprintf, "%s: out of memory\n", prog);
+            parr_free(&files);
+            return 1;
+        }
+    }
+
+    if (files.len == 0)
+    {
+        size_t prev = files.len;
+        parr_append_val(&files, dash);
+        if (files.len != prev + 1)
+        {
+            CALL(cerr(), fprintf, "%s: out of memory\n", prog);
+            parr_free(&files);
+            return 1;
+        }
+    }
+
+    bool cooked = opts.number || opts.show_ends || opts.squeeze_blank ||
+                  opts.show_tabs || opts.show_nonprinting;
+
+    cat_state_t st = {0};
+    st.opts = opts;
+    st.newlines = 1;
+    st.buf_cap = CAT_BUF_SIZE;
+    init_line_num(&st);
+
+    st.inbuf = (char *)malloc(st.buf_cap);
+    if (cooked)
+        st.outbuf = (char *)malloc(st.buf_cap);
+
+    if (st.inbuf == nullptr || (cooked && st.outbuf == nullptr))
+    {
+        free(st.inbuf);
+        free(st.outbuf);
+        parr_free(&files);
+        CALL(cerr(), fprintf, "%s: out of memory\n", prog);
+        return 1;
+    }
+
+    int exit_code = 0;
+    bool write_err = false;
+
+    for (size_t i = 0; i < files.len; i++)
+    {
+        const char *name = (const char *)files.data[i];
+        bool is_stdin = (strcmp(name, "-") == 0);
+        Stream *in = is_stdin ? cin() : fopen_str(name, "rb");
+
+        if (in == nullptr)
+        {
+            if (cooked && !flush_out(&st, prog))
+            {
+                exit_code = 1;
+                break;
+            }
+            CALL(cerr(), fprintf, "%s: %s: cannot open file\n", prog, name);
+            exit_code = 1;
+            continue;
+        }
+
+        bool ok = cooked
+            ? cat_cooked(&st, in, prog, name, &write_err)
+            : cat_simple(in, st.inbuf, st.buf_cap, prog, name, &write_err);
+
+        if (!is_stdin)
+        {
+            CALL(in, close);
+            REMOVE(in);
+        }
+
+        if (!ok)
+            exit_code = 1;
+        if (write_err)
+            break;
+    }
+
+    if (cooked && !write_err && !flush_out(&st, prog))
+        exit_code = 1;
+
+    free(st.inbuf);
+    free(st.outbuf);
+    parr_free(&files);
+    return exit_code;
+}

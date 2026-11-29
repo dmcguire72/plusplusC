@@ -3,6 +3,6 @@
 
 int program(parr_t csArgs)
 {
-    CALL(cout(), fprintln, "Hello, World!");
+    CALL(cout(), fputs, "Hello, World!");
     return 0;
 }

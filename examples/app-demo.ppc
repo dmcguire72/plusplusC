@@ -103,7 +103,7 @@ IMPLEMENT(Demo, int, run, (void *self))
     } 
     else if (this->showAbout)
     {
-        CALL(cout(), fprintln, "++C Demo");
+        CALL(cout(), fputs, "++C Demo");
         return 0;
     }
     else if (this->showAdd)

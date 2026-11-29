@@ -1,0 +1,28 @@
+#include <parr.h>
+#include <ios.pph>
+
+int program(parr_t csArgs)
+{
+    int i = 1;
+    bool print_newline = true;
+
+    if (csArgs.len > 1 && strcmp(csArgs.data[1], "-n") == 0)
+    {
+        print_newline = false;
+        i = 1;
+    }
+
+    for (; i < csArgs.len; i++)
+    {
+        CALL(cout(), fprint, csArgs.data[i]);
+        if (i < csArgs.len - 1)
+        {
+           CALL(cout(), fputc, ' ');
+        }
+    }
+
+    if (print_newline) {
+        CALL(cout(), fputc, '\n'); 
+    }
+    return 0;
+}

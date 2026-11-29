@@ -1,16 +1,310 @@
+#include <def.h>
+#include <mem.h>
+#include <str.h>
 #include <parr.h>
+#include <proc.h>
 #include <ios.pph>
+
+#define ECHO_BUF_SIZE ((size_t)4096)
+
+typedef struct {
+    char   data[ECHO_BUF_SIZE];
+    size_t len;
+} echo_buf_t;
+
+static void print_help(const char *prog)
+{
+    CALL(cout(), fprintf,
+         "Usage: %s [SHORT-OPTION]... [STRING]...\n"
+         "  or:  %s LONG-OPTION\n"
+         "Echo the STRING(s) to standard output.\n\n",
+         prog, prog);
+    CALL(cout(), fputs,
+         "  -n             do not output the trailing newline\n"
+         "  -e             enable interpretation of backslash escapes\n"
+         "  -E             disable interpretation of backslash escapes (default)\n"
+         "      --help     display this help and exit\n"
+         "      --version  output version information and exit\n");
+    CALL(cout(), fputs,
+         "If -e is in effect, the following sequences are recognized:\n\n"
+         "  \\\\      backslash\n"
+         "  \\a      alert (BEL)\n"
+         "  \\b      backspace\n"
+         "  \\c      produce no further output\n"
+         "  \\e      escape\n"
+         "  \\f      form feed\n"
+         "  \\n      new line\n"
+         "  \\r      carriage return\n"
+         "  \\t      horizontal tab\n"
+         "  \\v      vertical tab\n"
+         "  \\0NNN   byte with octal value NNN (1 to 3 digits)\n"
+         "  \\xHH    byte with hexadecimal value HH (1 to 2 digits)");
+}
+
+static void print_version(void)
+{
+    CALL(cout(), fputs, "echo (plusplusC) 0.1.0");
+}
+
+static bool write_all(Stream *out, const char *buf, size_t len)
+{
+    size_t off = 0;
+
+    while (off < len)
+    {
+        i64 w = CALL(out, write, buf + off, len - off);
+        if (w < 0)
+        {
+#if defined(XXC_RAWSYS)
+            if (w == -PROC_EINTR)
+                continue;
+#endif
+            return false;
+        }
+        if (w == 0)
+            return false;
+
+        off += (size_t)w;
+    }
+
+    return true;
+}
+
+static bool echo_flush(echo_buf_t *out, const char *prog)
+{
+    if (out->len == 0)
+        return true;
+
+    bool ok = write_all(cout(), out->data, out->len);
+    out->len = 0;
+
+    if (!ok)
+        CALL(cerr(), fprintf, "%s: write error\n", prog);
+
+    return ok;
+}
+
+static bool echo_putc(echo_buf_t *out, char c, const char *prog)
+{
+    if (out->len >= sizeof(out->data))
+    {
+        if (!echo_flush(out, prog))
+            return false;
+    }
+
+    out->data[out->len++] = c;
+    return true;
+}
+
+static bool echo_puts(echo_buf_t *out, const char *s, const char *prog)
+{
+    size_t len = strlen(s);
+
+    if (out->len + len > sizeof(out->data))
+    {
+        if (!echo_flush(out, prog))
+            return false;
+    }
+
+    if (len > sizeof(out->data))
+    {
+        if (!write_all(cout(), s, len))
+        {
+            CALL(cerr(), fprintf, "%s: write error\n", prog);
+            return false;
+        }
+        return true;
+    }
+
+    memcpy(out->data + out->len, s, len);
+    out->len += len;
+    return true;
+}
+
+static int hex_val(u8 c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static bool is_odigit(u8 c)
+{
+    return c >= '0' && c <= '7';
+}
+
+static bool emit_escaped_arg(echo_buf_t *out, const char *s, const char *prog, bool *stop)
+{
+    while (*s != '\0')
+    {
+        u8 c = (u8)*s++;
+
+        if (c == '\\' && *s != '\0')
+        {
+            u8 esc = (u8)*s++;
+            switch (esc)
+            {
+                case 'a':  c = '\a';   break;
+                case 'b':  c = '\b';   break;
+                case 'c':
+                    *stop = true;
+                    return true;
+                case 'e':  c = '\x1b'; break;
+                case 'f':  c = '\f';   break;
+                case 'n':  c = '\n';   break;
+                case 'r':  c = '\r';   break;
+                case 't':  c = '\t';   break;
+                case 'v':  c = '\v';   break;
+                case '\\': c = '\\';   break;
+
+                case 'x':
+                {
+                    int d1 = hex_val((u8)*s);
+                    if (d1 < 0)
+                    {
+                        if (!echo_putc(out, '\\', prog))
+                            return false;
+                        c = esc;
+                        break;
+                    }
+                    s++;
+                    int v = d1;
+                    int d2 = hex_val((u8)*s);
+                    if (d2 >= 0)
+                    {
+                        s++;
+                        v = (v << 4) | d2;
+                    }
+                    c = (u8)v;
+                    break;
+                }
+
+                case '0':
+                    if (!is_odigit((u8)*s))
+                    {
+                        c = 0;
+                        break;
+                    }
+                    esc = (u8)*s++;
+                    goto parse_octal;
+
+                case '1': case '2': case '3': case '4':
+                case '5': case '6': case '7':
+                parse_octal:
+                {
+                    int v = esc - '0';
+                    if (is_odigit((u8)*s))
+                        v = (v << 3) | (*s++ - '0');
+                    if (is_odigit((u8)*s))
+                        v = (v << 3) | (*s++ - '0');
+                    c = (u8)v;
+                    break;
+                }
+
+                default:
+                    if (!echo_putc(out, '\\', prog))
+                        return false;
+                    c = esc;
+                    break;
+            }
+        }
+
+        if (!echo_putc(out, (char)c, prog))
+            return false;
+    }
+
+    return true;
+}
+
+static bool is_short_opt_arg(const char *arg)
+{
+    if (arg == nullptr || arg[0] != '-' || arg[1] == '\0')
+        return false;
+
+    for (size_t i = 1; arg[i] != '\0'; i++)
+    {
+        if (arg[i] != 'n' && arg[i] != 'e' && arg[i] != 'E')
+            return false;
+    }
+
+    return true;
+}
 
 int program(parr_t csArgs)
 {
-    parr_window_t w_trimmedArgs = parr_window_tail(&csArgs);
-    Stream *s_cout = cout();
+    const char *prog = (csArgs.len > 0 && csArgs.data[0] != nullptr && ((const char *)csArgs.data[0])[0] != '\0')
+                       ? (const char *)csArgs.data[0]
+                       : "echo";
 
-    for (int i = 0; i < w_trimmedArgs.len; i++)
+    if (csArgs.len == 2 && csArgs.data[1] != nullptr)
     {
-        CALL(s_cout, fprintf, "%s ", w_trimmedArgs.data[i]);
+        const char *arg = (const char *)csArgs.data[1];
+        if (strcmp(arg, "--help") == 0)
+        {
+            print_help(prog);
+            return 0;
+        }
+        if (strcmp(arg, "--version") == 0)
+        {
+            print_version();
+            return 0;
+        }
     }
 
-    parr_window_close(&w_trimmedArgs);
-    return 0;
+    bool print_newline = true;
+    bool interpret_escapes = false;
+    size_t i = 1;
+
+    while (i < csArgs.len && is_short_opt_arg((const char *)csArgs.data[i]))
+    {
+        const char *opt = (const char *)csArgs.data[i];
+        for (size_t j = 1; opt[j] != '\0'; j++)
+        {
+            if (opt[j] == 'n')
+                print_newline = false;
+            else if (opt[j] == 'e')
+                interpret_escapes = true;
+            else if (opt[j] == 'E')
+                interpret_escapes = false;
+        }
+        i++;
+    }
+
+    echo_buf_t out = { .len = 0 };
+    bool stop = false;
+
+    for (; i < csArgs.len; i++)
+    {
+        const char *arg = (const char *)csArgs.data[i];
+        if (arg != nullptr)
+        {
+            if (interpret_escapes)
+            {
+                if (!emit_escaped_arg(&out, arg, prog, &stop))
+                    return 1;
+                if (stop)
+                    return echo_flush(&out, prog) ? 0 : 1;
+            }
+            else
+            {
+                if (!echo_puts(&out, arg, prog))
+                    return 1;
+            }
+        }
+
+        if (i + 1 < csArgs.len)
+        {
+            if (!echo_putc(&out, ' ', prog))
+                return 1;
+        }
+    }
+
+    if (print_newline)
+    {
+        if (!echo_putc(&out, '\n', prog))
+            return 1;
+    }
+
+    return echo_flush(&out, prog) ? 0 : 1;
 }

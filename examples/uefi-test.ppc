@@ -87,7 +87,7 @@ static void test_files(void)
     Stream *f = fopen_str(path, "w");
     CHECK(f != nullptr);
     if (f == nullptr) return;
-    CALL(f, fprintln, "hello from ++C");
+    CALL(f, fputs, "hello from ++C");
     CALL(f, fprintf, "n=%d\n", 42);
     CALL(f, fprint, "tail");
     REMOVE(f);
@@ -112,7 +112,7 @@ static void test_files(void)
 
     f = fopen_str(path, "a");
     CHECK(f != nullptr);
-    CALL(f, fprintln, "+appended");
+    CALL(f, fputs, "+appended");
     REMOVE(f);
     f = fopen_str(path, "r");
     CHECK(CALL(f, seek, 0, FS_SEEK_END) == 34);
@@ -160,7 +160,7 @@ static void test_files(void)
     REMOVE(p);
 
     f = fopen_str(path, "w");
-    CALL(f, fprintln, "written by ++C running on bare metal");
+    CALL(f, fputs, "written by ++C running on bare metal");
     REMOVE(f);
 }
 
