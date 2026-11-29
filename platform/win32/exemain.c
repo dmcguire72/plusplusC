@@ -19,8 +19,6 @@
 extern void exit(int status);
 typedef void (*atexit_func_t)(void);
 extern int atexit(atexit_func_t func);
-
-extern void pluspluscBoot(int argc, char **argv);
 extern void __xxc_ssp_init(void);
 
 int argc = 0;
@@ -28,16 +26,55 @@ char **argv = nullptr;
 
 volatile int _fltused = 0;
 
+#ifdef XXC_WIN32_WINDOWED
+extern void pluspluscBoot(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);
+
+static inline int GetWinMainShowCmd(void)
+{
+    STARTUPINFOA startup = {};
+
+    startup.cb = sizeof(startup);
+
+    GetStartupInfoA(&startup);
+
+    if (startup.dwFlags & STARTF_USESHOWWINDOW)
+        return (int)startup.wShowWindow;
+
+    return SW_SHOWDEFAULT;
+}
+
+XXC_NORETURN void XXC_EXE_ENTRY(void)
+{
+    __xxc_ssp_init();
+
+    HINSTANCE hInstance = GetModuleHandleA(NULL);
+
+    pluspluscBoot(
+        hInstance,
+        NULL,
+        GetWinMainCmdLineA(),
+        GetWinMainShowCmd()
+    );
+
+    __NORETURN__ // GCOV_EXCL_LINE
+}
+#else
+extern void pluspluscBoot(int argc, char **argv);
+
 static void freeArgs(void)
 {
     FreeArgvA(argc, argv);
 }
 
-XXC_NORETURN void mainCRTStartup(void)
+XXC_NORETURN void XXC_EXE_ENTRY(void)
 {
     __xxc_ssp_init();
+
     argv = GetArgvA(&argc);
     atexit(freeArgs);
+
     pluspluscBoot(argc, argv);
+
     __NORETURN__ // GCOV_EXCL_LINE
 }
+#endif

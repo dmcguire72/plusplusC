@@ -145,6 +145,39 @@ static inline char** GetArgvA(int* pArgc)
     return argv;
 }
 
+#ifdef XXC_WIN32_WINDOWED
+static inline LPSTR GetWinMainCmdLineA(void)
+{
+    static CHAR empty[] = "";
+
+    LPSTR p = GetCommandLineA();
+    BOOL inQuotes = FALSE;
+
+    if (p == NULL)
+        return empty;
+
+    while (*p != '\0')
+    {
+        if (*p == '"')
+        {
+            inQuotes = !inQuotes;
+            ++p;
+            continue;
+        }
+
+        if (!inQuotes && (*p == ' ' || *p == '\t'))
+            break;
+
+        ++p;
+    }
+
+    while (*p == ' ' || *p == '\t')
+        ++p;
+
+    return p;
+}
+#endif
+
 static inline void FreeArgvA(int argc, char** argv)
 {
     if (argv == nullptr) return;

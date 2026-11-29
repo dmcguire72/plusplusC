@@ -21,6 +21,7 @@ extern void __xxc_heap_thread_exit(void);
 
 volatile int _fltused = 0;
 
+#ifndef XXC_WIN32_HAVEDLLMAIN
 static BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 {
     (void)hinst;
@@ -28,6 +29,7 @@ static BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
     (void)reserved;
     return TRUE;
 }
+#endif
 
 #if defined(__MINGW32__)
     #define XXC_DLL_ENTRY DllMainCRTStartup

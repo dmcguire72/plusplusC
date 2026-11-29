@@ -7,8 +7,6 @@
 #include <parr.h>
 #include <alloc.h>
 
-extern int program(parr_t csArgs);
-
 extern void sio_init(unsigned int out, unsigned int err);
 
 extern void xxc_io_init(void);
@@ -16,6 +14,28 @@ extern void xxc_io_init(void);
 #ifdef _WIN32
 #include <windows.h>
 #include <pe_initfini.h>
+
+#ifdef XXC_WIN32_WINDOWED
+extern int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);
+
+XXC_NORETURN void pluspluscBoot(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+{
+    sio_init(STD_OUTPUT_HANDLE, STD_ERROR_HANDLE);
+
+    xxc_io_init(); 
+
+    __xxc_fini_hook = xxc_pe_run_dtors;
+    xxc_pe_run_ctors();
+
+    int ret = WinMain(hInstance, hPrevInstance, lpCmdLine, nCmdShow);
+
+    /* GCOV_EXCL_START */
+    exit(ret);
+    __NORETURN__
+    /* GCOV_EXCL_STOP */
+}
+#else
+extern int program(parr_t csArgs);
 
 XXC_NORETURN void pluspluscBoot(int argc, char **argv)
 {
@@ -36,6 +56,7 @@ XXC_NORETURN void pluspluscBoot(int argc, char **argv)
     __NORETURN__
     /* GCOV_EXCL_STOP */
 }
+#endif
 
 #elif defined(XXC_RAWSYS)
 #include <xxc_sys.h>
