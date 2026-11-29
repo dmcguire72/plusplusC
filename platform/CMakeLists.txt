@@ -95,7 +95,7 @@ elseif (XXC_FREEBSD AND NOT TARGET sys_freebsd)
             RENAME crt0.o
             COMPONENT libxxc-headers)
 elseif (WIN32 AND NOT TARGET sys_win32)
-    add_library(sys_win32 OBJECT win32/crt0.c win32/tls.c)
+    add_library(sys_win32 OBJECT win32/exemain.c win32/tls.c)
     add_library(sys_win32_dll OBJECT win32/dllmain.c win32/tls.c)
 
     foreach(target IN ITEMS sys_win32 sys_win32_dll)

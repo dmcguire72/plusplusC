@@ -49,7 +49,9 @@
     #define XXC_TRAP() __builtin_trap()
 #endif
 
-#define __NORETURN__ XXC_TRAP(); while (1) (void)0;
+#define XXC_PARK() while (1) (void)0
+
+#define __NORETURN__ XXC_TRAP(); XXC_PARK();
 
 #if defined(__has_attribute)
     #if __has_attribute(no_stack_protector)
