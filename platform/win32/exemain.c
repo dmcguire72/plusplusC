@@ -28,7 +28,7 @@ char **argv = nullptr;
 
 volatile int _fltused = 0;
 
-void freeArgs(void)
+static void freeArgs(void)
 {
     FreeArgvA(argc, argv);
 }
