@@ -5,7 +5,7 @@
 # targets:
 #   make              build libminicrt.a, libxxc.a, tests and demos
 #   make libs         static libraries only
-#   make shared       also build libminicrt.so and libxxc.so
+#   make shared       also build libminicrt.so, libxxc.so and libxxc_http.so
 #   make test         build and run the test executables
 #   make demo         build the demo executables (app, socket)
 #   make coverage     instrumented build, run all tests, print line coverage
@@ -55,7 +55,7 @@ include libminicrt/libminicrt.mk
 include libxxc/libxxc.mk
 
 TESTS = test leak_test leak_trace_test initfini_test stackframe_test
-DEMOS = app socket
+DEMOS = app socket http
 
 test_SRC      = test/test.ppc
 leak_test_SRC = test/leak.ppc
@@ -64,6 +64,7 @@ initfini_test_SRC = test/initfini.ppc
 stackframe_test_SRC = test/stackframe.ppc
 app_SRC       = examples/app-demo.ppc
 socket_SRC    = examples/socket-demo.ppc
+http_SRC      = examples/http-demo.ppc
 
 PROGRAMS   = $(TESTS) $(DEMOS)
 EXEC_STAMP = $(BUILD)/.exec-config
@@ -72,9 +73,9 @@ SHFINI_TEST = $(BUILD)/shfini_test
 
 ifeq ($(USE_SHARED),1)
   EXEC_DEFS     = -DXXC_USING_SHARED_LIB
-  EXEC_LIBS     = -L$(BUILD) -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
+  EXEC_LIBS     = -L$(BUILD) -lxxc_http -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
   EXEC_LINK     = $(LDFLAGS_BASE)
-  EXEC_DEPS     = $(LIBMINICRT_SO) $(LIBXXC_SO)
+  EXEC_DEPS     = $(LIBMINICRT_SO) $(LIBXXC_SO) $(LIBXXC_HTTP_SO)
   SHARED_WANTED = 1
 else
   EXEC_DEFS     =
@@ -152,7 +153,7 @@ $(CLASS_TEST): test/clsx.ppc test/clsmod.h $(CRT0_OBJ) $(BUILD)/libclsmod.so $(L
 
 # class descriptors are private to their module: none may reach a dynamic symbol table
 CLASS_CHECK = ./$(CLASS_TEST) && \
-	for lib in $(LIBXXC_SO) $(LIBMINICRT_SO) $(BUILD)/libclsmod.so; do \
+	for lib in $(LIBXXC_SO) $(LIBXXC_HTTP_SO) $(LIBMINICRT_SO) $(BUILD)/libclsmod.so; do \
 	    if nm -D --defined-only $$lib | grep -q '__Class$$'; then echo "FAIL: $$lib exports a class descriptor"; exit 1; fi; \
 	done; echo "class_test: classes resolved across modules, no descriptors exported"
 else
@@ -177,7 +178,7 @@ all: libs $(if $(SHARED_WANTED),shared) tests demo
 
 libs: $(LIBMINICRT_A) $(LIBXXC_A) $(CRT0_OBJ)
 
-shared: $(LIBMINICRT_SO) $(LIBXXC_SO)
+shared: $(LIBMINICRT_SO) $(LIBXXC_SO) $(LIBXXC_HTTP_SO)
 
 tests: $(addprefix $(BUILD)/,$(TESTS)) $(SHFINI_TEST) $(CLASS_TEST)
 
@@ -206,7 +207,8 @@ install-dev: install-dev-platform install-dev-libminicrt install-dev-libxxc
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/lib/libminicrt.a $(DESTDIR)$(PREFIX)/lib/libxxc.a \
-	      $(DESTDIR)$(PREFIX)/lib/libminicrt.so $(DESTDIR)$(PREFIX)/lib/libxxc.so
+	      $(DESTDIR)$(PREFIX)/lib/libminicrt.so $(DESTDIR)$(PREFIX)/lib/libxxc.so \
+	      $(DESTDIR)$(PREFIX)/lib/libxxc_http.so
 	rm -rf $(DESTDIR)$(PREFIX)/lib/minicrt $(DESTDIR)$(PREFIX)/include/minicrt \
 	       $(DESTDIR)$(PREFIX)/include/xxc
 

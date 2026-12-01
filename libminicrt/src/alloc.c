@@ -6,38 +6,9 @@
 #include <def.h>
 #include <mem.h>
 
-#ifdef __UEFI__
+#if defined(__UEFI__) || defined(_WIN32) || defined(XXC_RAWSYS)
 
-#include <sys_uefi.h>
-
-void *malloc(size_t size)
-{
-    return __uefi_malloc(size);
-}
-
-void *calloc(size_t n, size_t size)
-{
-    return __uefi_calloc(n, size);
-}
-
-void* realloc(void* p, size_t size)
-{
-    return __uefi_realloc(p, size);
-}
-
-void free(void *p) 
-{
-    __uefi_free(p);
-}
-
-size_t malloc_usable_size(void *p) 
-{
-    return __uefi_usable_size(p);
-}
-
-#elif defined(_WIN32) || defined(XXC_RAWSYS)
-
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__UEFI__)
 #include <xxc_sys.h>
 #endif
 #define ALLOC_IMPL

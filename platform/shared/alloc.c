@@ -207,6 +207,75 @@ static inline void t_heap_set(xxc_heap *h)
     TlsSetValue(atomic_u32_load(&g_tls_slot) & ~XXC_TLS_SLOT_SLOW, h);
 }
 
+#elif defined(__UEFI__)
+
+#define XXC_UEFI_PAGE_SHIFT 12
+
+static void os_write_err(const char *msg, size_t n)
+{
+    __uefi_write(msg, n, 1);
+}
+
+static char *uefi_pages_alloc(size_t size)
+{
+    if (size == 0 || size > (size_t)-1 - EFI_PAGE_MASK) return nullptr;
+    EFI_PHYSICAL_ADDRESS addr = 0;
+    UINTN pages = (UINTN)((size + EFI_PAGE_MASK) >> XXC_UEFI_PAGE_SHIFT);
+    if (__uefi_st->BootServices->AllocatePages(AllocateAnyPages, EfiLoaderData, pages, &addr) != EFI_SUCCESS)
+        return nullptr;
+    return (char *)(uintptr_t)addr;
+}
+
+static inline char *os_map(size_t size)
+{
+    char *p = uefi_pages_alloc(size);
+    if (p != nullptr) memset(p, 0, size);
+    return p;
+}
+
+static inline void os_unmap(void *p, size_t size)
+{
+    UINTN pages = (UINTN)((size + EFI_PAGE_MASK) >> XXC_UEFI_PAGE_SHIFT);
+    __uefi_st->BootServices->FreePages((EFI_PHYSICAL_ADDRESS)(uintptr_t)p, pages);
+}
+
+static inline void os_discard(void *p, size_t size) { (void)p; (void)size; }
+
+static char *os_map_aligned(size_t size)
+{
+    size = (size + EFI_PAGE_MASK) & ~(size_t)EFI_PAGE_MASK;
+    size_t total = size + XXC_PAGE_SIZE;
+    if (total < size) return nullptr;
+    char *raw = uefi_pages_alloc(total);
+    if (raw == nullptr) return nullptr;
+
+    uintptr_t a = ((uintptr_t)raw + XXC_PAGE_SIZE - 1) & XXC_PAGE_MASK;
+    size_t head = a - (uintptr_t)raw;
+    size_t tail = total - head - size;
+    if (head) os_unmap(raw, head);
+    if (tail) os_unmap((char *)a + size, tail);
+    memset((char *)a, 0, size);
+    return (char *)a;
+}
+
+static inline char *os_map_large(size_t need, size_t *reserve_out)
+{
+    *reserve_out = need;
+    return os_map_aligned(need);
+}
+
+static inline bool os_large_grow(xxc_large *L, size_t need)
+{
+    (void)L; (void)need;
+    return false;
+}
+
+static xxc_heap *t_heap;
+
+static inline xxc_heap *t_heap_get(void) { return t_heap; }
+static inline void      t_heap_set(xxc_heap *h) { t_heap = h; }
+static inline bool      t_heap_slot_init_locked(void) { return true; }
+
 #else
 
 static __thread xxc_heap *t_heap;
@@ -468,7 +537,7 @@ static XXC_NOINLINE xxc_heap *heap_acquire(void)
     return h;
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__UEFI__)
 void __xxc_heap_fork_prepare(void)
 {
 #ifdef XXC_LEAK_TRACE

@@ -24,7 +24,7 @@ BOOT_INI = out/boot.ini
 CRT_SRCS = str mem dstr iarr parr map alloc atexit format cio clock path stackprot chkstk
 
 XXC_SRCS = class stream FileStream FSPath MemoryStream Map argparse app
-PLAT_SRCS = crt0 alloc console fs clock
+PLAT_SRCS = crt0 console fs clock
 CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
            $(addprefix out/uefi_,$(PLAT_SRCS:=.o))
 DISPLAY_OBJ = out/uefi_display.o

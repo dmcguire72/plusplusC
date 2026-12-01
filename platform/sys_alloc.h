@@ -6,7 +6,9 @@
 #define SYS_ALLOC_H
 
 #include <def.h>
-#if !defined(_WIN32)
+#if defined(__UEFI__)
+#include "sys_uefi.h"
+#elif !defined(_WIN32)
 #include "xxc_sys.h"
 #endif
 
@@ -31,7 +33,7 @@ int    __xxc_leak_exit(int status);
 #endif
 
 void   __xxc_heap_thread_exit(void);
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__UEFI__)
 void   __xxc_heap_fork_prepare(void);
 void   __xxc_heap_fork_release(void);
 #endif
