@@ -7,8 +7,23 @@
 #include <parr.h>
 #include "win32/display.pph"
 
+#ifdef FPS_30
+    #ifdef FPS_60
+    _Static_assert(0, "Cannot define FPS_60 when FPS_30 is already defined.");
+    #endif
+#endif
+
+#if !defined(FPS_30) && !defined(FPS_60)
+#define FPS_60
+#endif
+
+#ifdef FPS_60
+    #define FRAME_MS (1000 / 60)
+#elif FPS_30
+    #define FRAME_MS (1000 / 30)
+#endif
+
 #define FP 8
-#define FRAME_MS (1000 / 60)
 #define MAX_SPARKS 12
 #define GEM_SLOTS 2
 #define GR_WINDOW_TITLE "Gem Rush"
