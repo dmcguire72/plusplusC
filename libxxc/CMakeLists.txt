@@ -48,6 +48,7 @@ if (NOT TARGET xxc)
 
     add_library(xxc STATIC
         $<TARGET_OBJECTS:xxc_objects>
+        $<TARGET_OBJECTS:xxc_http_objects>
         ${CMAKE_CURRENT_SOURCE_DIR}/include/class.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/app.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/argparse.pph
@@ -60,6 +61,7 @@ if (NOT TARGET xxc)
         ${CMAKE_CURRENT_SOURCE_DIR}/include/thread.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/process.pph
         ${CMAKE_CURRENT_SOURCE_DIR}/include/environment.pph
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/http.pph
     )
 
     add_library(xxc::xxc ALIAS xxc)
@@ -157,7 +159,6 @@ if (NOT TARGET xxc)
 
     target_link_libraries(xxc PUBLIC
         xxc::minicrt
-        xxc_http
     )
 
     target_link_libraries(minicrt PUBLIC xxc)
