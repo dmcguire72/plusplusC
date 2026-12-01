@@ -642,7 +642,7 @@ static bool handle_input(Game *g)
             puts("Entering SPRITE TEST screen, press ENTER to continue to the title screen.");
             continue;
         }
-        if (ch == 'r') { new_game(g); g->state = ST_PLAY; continue; }
+        if (ch == 'r') { new_game(g); g->state = ST_TITLE; continue; }
 
         if (g->state == ST_OVER) continue;
         if (ch == 'p')

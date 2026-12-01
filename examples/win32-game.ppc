@@ -742,7 +742,7 @@ static bool handle_input(Game *g)
             g->test_ms = 0; g->state = ST_TEST;
             continue;
         }
-        if (ch == 'r') { new_game(g); g->state = ST_PLAY; continue; }
+        if (ch == 'r') { new_game(g); g->state = ST_TITLE; continue; }
 
         if (g->state == ST_OVER) continue;
         if (ch == 'p')
