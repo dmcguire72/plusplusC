@@ -49,8 +49,6 @@ option(XXC_DEMO_USES_SHARED "Link the demo against the shared minicrt/xxc librar
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompileOptions.cmake")
 
 if (XXC_LEAK_TRACE)
-    # global on purpose: the CRT, libxxc (class names in reports) and the
-    # consumers must all agree
     add_compile_definitions(XXC_LEAK_TRACE=1)
 endif()
 
@@ -202,6 +200,11 @@ if (XXC_BUILD_DEMO)
         xxc_freestanding_compile_options(xxc_demo_${name} PRIVATE)
         xxc_freestanding_link_options(xxc_demo_${name})
     endfunction()
+
+    if (WIN32)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WindowedDemo.cmake")
+        xxc_add_windowed_demo(gemrush examples/win32-game.ppc examples/win32/display.ppc)
+    endif()
 
     xxc_add_demo(app            examples/app-demo.ppc)
     xxc_add_demo(socket         examples/socket-demo.ppc)

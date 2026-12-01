@@ -1,0 +1,84 @@
+#include "display.pph"
+
+CLASS_INFO_ROOT(Display);
+
+bool display_init(Display *d, HDC ref, i32 w, i32 h)
+{
+    d->dc = CreateCompatibleDC(ref);
+    if (!d->dc) return false;
+
+    d->bmp = CreateCompatibleBitmap(ref, w, h);
+    if (!d->bmp)
+    {
+        DeleteDC(d->dc);
+        d->dc = nullptr;
+        return false;
+    }
+
+    d->old_bmp = SelectObject(d->dc, d->bmp);
+    d->width = (u32)w;
+    d->height = (u32)h;
+    d->last_valid = false;
+    return true;
+}
+
+void display_copy(Display *dst, const Display *src)
+{
+    BitBlt(dst->dc, 0, 0, (int)src->width, (int)src->height, src->dc, 0, 0, SRCCOPY);
+}
+
+void display_present(const Display *src, HDC dst)
+{
+    BitBlt(dst, 0, 0, (int)src->width, (int)src->height, src->dc, 0, 0, SRCCOPY);
+}
+
+IMPLEMENT(Display, u32, color, (void *self, u8 r, u8 g, u8 b))
+{
+    (void)self;
+    return (u32)RGB(r, g, b);
+}
+
+IMPLEMENT(Display, void, put, (void *self, i32 x, i32 y, u32 c))
+{
+    Display *d = self;
+    SetPixelV(d->dc, x, y, (COLORREF)c);
+}
+
+IMPLEMENT(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
+{
+    Display *d = self;
+    if (w <= 0 || h <= 0) return;
+
+    if (!d->last_valid || d->last_color != c)
+    {
+        SetBkColor(d->dc, (COLORREF)c);
+        d->last_color = c;
+        d->last_valid = true;
+    }
+
+    RECT r = { x, y, x + w, y + h };
+    ExtTextOutA(d->dc, 0, 0, ETO_OPAQUE, &r, nullptr, 0, nullptr);
+}
+
+CONSTRUCTOR(Display)
+{
+    self->dc = nullptr;
+    self->bmp = nullptr;
+    self->old_bmp = nullptr;
+    self->width = self->height = 0;
+    self->last_color = 0;
+    self->last_valid = false;
+    METHOD_LINK(Display, color);
+    METHOD_LINK(Display, put);
+    METHOD_LINK(Display, fill_rect);
+}
+
+DECONSTRUCTOR(Display)
+{
+    if (self->dc)
+    {
+        SelectObject(self->dc, self->old_bmp);
+        DeleteObject(self->bmp);
+        DeleteDC(self->dc);
+    }
+}
