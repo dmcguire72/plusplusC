@@ -77,6 +77,9 @@ endif
 
 INCLUDES = -Ilibminicrt/include -Ilibxxc/include -Iplatform
 DEFS     = -D_CORECRT_BUILD
+ifeq ($(LEAK_TRACE),1)
+  DEFS  += -DXXC_LEAK_TRACE=1
+endif
 
 CFLAGS_ALL  = $(CFLAGS_BASE) $(INCLUDES) $(DEFS) $(CFLAGS)
 ASFLAGS_ALL = -fPIC $(INCLUDES) $(ASFLAGS)

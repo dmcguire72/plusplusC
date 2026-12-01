@@ -900,13 +900,21 @@ static bool test_alloc_fatal_errors(void)
     int st = run_in_child(child_free_invalid, nullptr);
     capture_end(&cap, err, sizeof(err));
     ASSERT(st == 99);
+#ifdef XXC_LEAK_TRACE
+    ASSERT(memcmp(err, "xxc-leak: ERROR: invalid pointer passed to free(): ", 51) == 0);
+#else
     ASSERT_STR_EQ(err, "free(): invalid pointer\n");
+#endif
 
     ASSERT(capture_begin(&cap, 2));
     st = run_in_child(child_usable_size_invalid, nullptr);
     capture_end(&cap, err, sizeof(err));
     ASSERT(st == 99);
+#ifdef XXC_LEAK_TRACE
+    ASSERT(memcmp(err, "xxc-leak: ERROR: invalid pointer passed to malloc_usable_size(): ", 65) == 0);
+#else
     ASSERT_STR_EQ(err, "malloc_usable_size(): invalid pointer\n");
+#endif
     return true;
 }
 

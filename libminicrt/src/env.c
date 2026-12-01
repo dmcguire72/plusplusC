@@ -4,6 +4,7 @@
 
 #include <env.h>
 #include <alloc.h>
+#include <leak.h>
 #include <mem.h>
 #include <str.h>
 
@@ -64,6 +65,7 @@ static bool env_own(void)
     char **copy = (char **)malloc(cap * sizeof(char *));
     if (copy == nullptr)
         return false; /* GCOV_EXCL_LINE */
+    XXC_LEAK_IGNORE(copy);
 
     for (size_t i = 0; i < n; i++)
     {
@@ -80,6 +82,7 @@ static bool env_own(void)
         }
         /* GCOV_EXCL_STOP */
 
+        XXC_LEAK_IGNORE(copy[i]);
         memcpy(copy[i], __xxc_environ[i], len);
     }
     copy[n] = nullptr;
@@ -138,6 +141,7 @@ int env_set(const char *name, const char *value, bool overwrite)
             rc = -PROC_ENOMEM; /* GCOV_EXCL_LINE */
         else
         {
+            XXC_LEAK_IGNORE(entry);
             memcpy(entry, name, nlen);
             entry[nlen] = '=';
             memcpy(entry + nlen + 1, value, vlen + 1);

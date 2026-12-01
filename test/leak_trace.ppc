@@ -1,0 +1,663 @@
+// ++C Runtime Library
+// Copyright 2026 Daniel McGuire
+// Licensed under the MIT License
+
+#include <def.h>
+#include <cio.h>
+#include <str.h>
+#include <mem.h>
+#include <alloc.h>
+#include <env.h>
+#include <parr.h>
+#include <leak.h>
+#include <thread.h>
+#include <sig.h>
+#include <class.pph>
+#include "test.h"
+#include "test_util.h"
+
+static int g_tests_run;
+static int g_tests_passed;
+
+CLASS(Leaky)
+{
+    FIELD(int, v)
+};
+
+CLASS_EXPORT(Leaky);
+CLASS_INFO_ROOT(Leaky);
+
+CONSTRUCTOR(Leaky)
+{
+    self->v = 0;
+}
+
+DECONSTRUCTOR(Leaky)
+{
+    (void)self;
+}
+
+
+#define PRE_BYTE  0xFA
+#define POST_BYTE 0xFB
+#define FREE_BYTE 0xDD
+
+static bool has(const char *hay, const char *needle)
+{
+    size_t n = strlen(needle);
+    for (; *hay; hay++)
+        if (memcmp(hay, needle, n) == 0)
+            return true;
+    return false;
+}
+
+
+static bool test_stubs_when_disabled(void)
+{
+    leak_mark_t m = leak_mark();
+    void *p = malloc(10);
+    ASSERT(p != nullptr);
+    leak_tag(p, "x");
+    leak_ignore(p);
+    free(p);
+    ASSERT(leak_count_since(m) == 0);
+    ASSERT(leak_report() == 0);
+    ASSERT(leak_check());
+    return true;
+}
+
+static bool test_count_and_bytes(void)
+{
+    leak_mark_t m = leak_mark();
+    void *a = malloc(100);
+    void *b = malloc(28);
+    ASSERT(a && b);
+    ASSERT(leak_count_since(m) == 2);
+    ASSERT(leak_bytes_since(m) == 128);
+
+    free(a);
+    ASSERT(leak_count_since(m) == 1);
+    ASSERT(leak_bytes_since(m) == 28);
+
+    free(b);
+    ASSERT(leak_count_since(m) == 0);
+    ASSERT(leak_bytes_since(m) == 0);
+    return true;
+}
+
+static bool test_stats(void)
+{
+    leak_stats_t before, mid, after;
+    leak_stats(&before);
+    void *p = malloc(1000);
+    leak_stats(&mid);
+    free(p);
+    leak_stats(&after);
+
+    ASSERT(mid.live_blocks == before.live_blocks + 1);
+    ASSERT(mid.live_bytes == before.live_bytes + 1000);
+    ASSERT(mid.total_allocs == before.total_allocs + 1);
+    ASSERT(mid.peak_bytes >= mid.live_bytes);
+    ASSERT(after.live_blocks == before.live_blocks);
+    ASSERT(after.live_bytes == before.live_bytes);
+    ASSERT(after.total_frees == before.total_frees + 1);
+    return true;
+}
+
+static bool test_usable_size_is_exact(void)
+{
+    void *p = malloc(37);
+    ASSERT(malloc_usable_size(p) == 37);
+    free(p);
+    ASSERT(malloc_usable_size(nullptr) == 0);
+    return true;
+}
+
+static bool test_malloc_zero_and_free_null(void)
+{
+    leak_mark_t m = leak_mark();
+    void *p = malloc(0);
+    ASSERT(p != nullptr);
+    ASSERT(leak_count_since(m) == 1);
+    free(p);
+    free(nullptr);
+    ASSERT(leak_count_since(m) == 0);
+    return true;
+}
+
+static bool test_calloc_zeroed_and_overflow(void)
+{
+    leak_mark_t m = leak_mark();
+    u8 *p = (u8 *)calloc(10, 100);
+    ASSERT(p != nullptr);
+    for (size_t i = 0; i < 1000; i++)
+        ASSERT(p[i] == 0);
+    free(p);
+
+    ASSERT(calloc((size_t)1 << 62, 16) == nullptr);
+    ASSERT(leak_count_since(m) == 0);
+    return true;
+}
+
+static bool test_alignment(void)
+{
+    void *p[64];
+    for (int i = 0; i < 64; i++)
+    {
+        p[i] = malloc((size_t)i * 3 + 1);
+        ASSERT(((uintptr_t)p[i] & 15) == 0);
+    }
+    for (int i = 0; i < 64; i++)
+        free(p[i]);
+    return true;
+}
+
+static bool test_realloc_moves_and_keeps_data(void)
+{
+    leak_mark_t m = leak_mark();
+    u8 *p = (u8 *)malloc(64);
+    for (int i = 0; i < 64; i++)
+        p[i] = (u8)i;
+
+    u8 *q = (u8 *)realloc(p, 4096);
+    ASSERT(q != nullptr);
+    ASSERT(q != p);
+    for (int i = 0; i < 64; i++)
+        ASSERT(q[i] == (u8)i);
+    ASSERT(malloc_usable_size(q) == 4096);
+
+    u8 *r = (u8 *)realloc(q, 10);
+    ASSERT(r != nullptr);
+    for (int i = 0; i < 10; i++)
+        ASSERT(r[i] == (u8)i);
+
+    ASSERT(realloc(r, 0) == nullptr);
+    ASSERT(leak_count_since(m) == 0);
+
+    void *n = realloc(nullptr, 32);
+    ASSERT(n != nullptr);
+    ASSERT(leak_count_since(m) == 1);
+    free(n);
+    return true;
+}
+
+static bool test_fill_patterns(void)
+{
+    u8 *p = (u8 *)malloc(64);
+    for (int i = 0; i < 64; i++)
+        ASSERT(p[i] == 0xCD);
+    ASSERT(p[-1] == PRE_BYTE);
+    ASSERT(p[64] == POST_BYTE);
+    free(p);
+    for (int i = 0; i < 64; i++)
+        ASSERT(p[i] == FREE_BYTE);
+    return true;
+}
+
+static bool test_ignore(void)
+{
+    leak_mark_t m = leak_mark();
+    void *a = malloc(10);
+    void *b = malloc(20);
+    leak_ignore(a);
+    ASSERT(leak_count_since(m) == 1);
+    ASSERT(leak_bytes_since(m) == 20);
+
+    void *a2 = realloc(a, 40);             
+    ASSERT(leak_count_since(m) == 1);
+    free(a2);
+    free(b);
+    return true;
+}
+
+#if defined(__linux__)
+
+
+
+static char g_err[4096];
+
+static void on_ill(int s) { (void)s; exit(99); }
+
+static XXC_NOINLINE void *tag_site(size_t n)
+{
+    void *p = malloc(n);
+    leak_tag(p, "widget");
+    return p;
+}
+
+static bool test_report_groups_sites(void)
+{
+    capture_t cap;
+    void *p[3];
+    leak_mark_t m = leak_mark();
+
+    for (int i = 0; i < 3; i++)
+        p[i] = tag_site(32);
+    void *other = malloc(5);
+
+    ASSERT(capture_begin(&cap, 2));
+    size_t n = leak_report_since(m);
+    capture_end(&cap, g_err, sizeof(g_err));
+
+    ASSERT(n == 4);
+    ASSERT(has(g_err, "memory leaks detected"));
+    ASSERT(has(g_err, "96 byte(s) in 3 block(s) [widget] allocated from 0x"));
+    ASSERT(has(g_err, "5 byte(s) in 1 block(s) allocated from 0x"));
+    ASSERT(has(g_err, "LEAK SUMMARY: 4 block(s), 101 byte(s) in 2 site(s)"));
+
+    for (int i = 0; i < 3; i++)
+        free(p[i]);
+    free(other);
+
+    ASSERT(capture_begin(&cap, 2));
+    ASSERT(leak_report_since(m) == 0);
+    capture_end(&cap, g_err, sizeof(g_err));
+    ASSERT(g_err[0] == '\0');
+    return true;
+}
+
+static bool test_report_names_class(void)
+{
+    capture_t cap;
+    leak_mark_t m = leak_mark();
+    Leaky *o = NEW(Leaky);
+    ASSERT(o != nullptr);
+
+    ASSERT(capture_begin(&cap, 2));
+    ASSERT(leak_report_since(m) == 1);
+    capture_end(&cap, g_err, sizeof(g_err));
+    ASSERT(has(g_err, "[Leaky]"));
+
+    REMOVE(o);
+    ASSERT(leak_count_since(m) == 0);
+    return true;
+}
+
+static bool test_check_detects_overflow(void)
+{
+    capture_t cap;
+    u8 *p = (u8 *)malloc(16);
+    ASSERT(leak_check());
+
+    p[16] = 0x41;
+    ASSERT(capture_begin(&cap, 2));
+    bool ok = leak_check();
+    capture_end(&cap, g_err, sizeof(g_err));
+    ASSERT(!ok);
+    ASSERT(has(g_err, "heap buffer overflow"));
+    ASSERT(has(g_err, "byte(s) +0..+0 past the end"));
+
+    p[16] = POST_BYTE;
+    ASSERT(leak_check());
+    free(p);
+    return true;
+}
+
+static bool test_check_detects_underflow(void)
+{
+    capture_t cap;
+    u8 *p = (u8 *)malloc(16);
+
+    p[-1] = 0x41;
+    ASSERT(capture_begin(&cap, 2));
+    bool ok = leak_check();
+    capture_end(&cap, g_err, sizeof(g_err));
+    ASSERT(!ok);
+    ASSERT(has(g_err, "heap buffer underflow"));
+
+    p[-1] = PRE_BYTE;
+    ASSERT(leak_check());
+    free(p);
+    return true;
+}
+
+static bool test_check_detects_write_after_free(void)
+{
+    capture_t cap;
+    u8 *p = (u8 *)malloc(32);
+    free(p);
+    ASSERT(leak_check());
+
+    p[5] = 1;
+    ASSERT(capture_begin(&cap, 2));
+    bool ok = leak_check();
+    capture_end(&cap, g_err, sizeof(g_err));
+    ASSERT(!ok);
+    ASSERT(has(g_err, "write to freed block"));
+    ASSERT(has(g_err, "inside the block, offset +5"));
+    ASSERT(has(g_err, "block was freed from"));
+
+    p[5] = FREE_BYTE;
+    ASSERT(leak_check());
+    return true;
+}
+
+static void *bad_pointer(void)
+{
+    static char not_heap[64];
+    return not_heap + 16;
+}
+
+static int child_double_free(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    void *p = malloc(24);
+    free(p);
+    free(p);
+    return 0;
+}
+
+static int child_invalid_free(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    free(bad_pointer());
+    return 0;
+}
+
+static int child_free_interior_pointer(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    u8 *p = (u8 *)malloc(64);
+    free(p + 8);
+    return 0;
+}
+
+static int child_overflow_at_free(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    u8 *p = (u8 *)malloc(8);
+    p[8] = 1;
+    free(p);
+    return 0;
+}
+
+static int child_underflow_at_free(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    u8 *p = (u8 *)malloc(8);
+    p[-2] = 1;
+    free(p);
+    return 0;
+}
+
+static int child_write_after_free_evicted(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    u8 *p = (u8 *)malloc(8);
+    free(p);
+    p[0] = 1;
+    for (int i = 0; i < 2000; i++)
+        free(malloc(8));
+    return 0;
+}
+
+static int child_realloc_freed(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    void *p = malloc(8);
+    free(p);
+    (void)realloc(p, 16);
+    return 0;
+}
+
+static int child_usable_size_invalid(void *arg)
+{
+    (void)arg;
+    signal(SIGILL, on_ill);
+    (void)malloc_usable_size(bad_pointer());
+    return 0;
+}
+
+static int run_capture(int (*fn)(void *), char *out, size_t cap)
+{
+    capture_t c;
+    if (!capture_begin(&c, 2))
+        return -1000;
+    int st = run_in_child(fn, nullptr);
+    capture_end(&c, out, cap);
+    return st;
+}
+
+static bool test_fatal_errors(void)
+{
+    int st;
+
+    st = run_capture(child_double_free, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "ERROR: double free of 0x"));
+    ASSERT(has(g_err, "first freed from"));
+    ASSERT(has(g_err, "block is 24 byte(s)"));
+
+    st = run_capture(child_invalid_free, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "ERROR: invalid pointer passed to free()"));
+    ASSERT(has(g_err, "not a live block returned by malloc"));
+
+    st = run_capture(child_free_interior_pointer, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "ERROR: invalid pointer passed to free()"));
+
+    st = run_capture(child_overflow_at_free, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "heap buffer overflow"));
+    ASSERT(has(g_err, "detected by free"));
+
+    st = run_capture(child_underflow_at_free, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "heap buffer underflow"));
+
+    st = run_capture(child_write_after_free_evicted, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "write to freed block"));
+    ASSERT(has(g_err, "quarantine eviction"));
+
+    st = run_capture(child_realloc_freed, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "use of freed block in realloc()"));
+
+    st = run_capture(child_usable_size_invalid, g_err, sizeof(g_err));
+    ASSERT(st == 99);
+    ASSERT(has(g_err, "invalid pointer passed to malloc_usable_size()"));
+    return true;
+}
+
+static int child_leaks_one(void *arg)
+{
+    (void)arg;
+    void *p = malloc(48);
+    leak_tag(p, "widget");
+    (void)p;
+    return 0;
+}
+
+static int child_leaks_one_quiet(void *arg)
+{
+    env_set("XXC_LEAK", "quiet", true);
+    return child_leaks_one(arg);
+}
+
+static int child_leaks_one_fatal(void *arg)
+{
+    env_set("XXC_LEAK", "fatal", true);
+    return child_leaks_one(arg);
+}
+
+static int child_leaks_one_fatal_quiet(void *arg)
+{
+    env_set("XXC_LEAK", "quiet,fatal", true);
+    return child_leaks_one(arg);
+}
+
+static int child_clean(void *arg)
+{
+    (void)arg;
+    env_set("XXC_LEAK", "fatal", true);
+    free(malloc(10));
+    return 0;
+}
+
+static int child_leaks_but_fails(void *arg)
+{
+    env_set("XXC_LEAK", "fatal", true);
+    (void)child_leaks_one(arg);
+    return 3;
+}
+
+static bool test_exit_report(void)
+{
+    int st;
+
+    st = run_capture(child_leaks_one, g_err, sizeof(g_err));
+    ASSERT(st == 0);
+    ASSERT(has(g_err, "LEAK SUMMARY: 1 block(s), 48 byte(s) in 1 site(s)"));
+    ASSERT(has(g_err, "[widget]"));
+
+    st = run_capture(child_leaks_one_quiet, g_err, sizeof(g_err));
+    ASSERT(st == 0);
+    ASSERT(g_err[0] == '\0');
+
+    st = run_capture(child_leaks_one_fatal, g_err, sizeof(g_err));
+    ASSERT(st == XXC_LEAK_EXIT_CODE);
+    ASSERT(has(g_err, "LEAK SUMMARY"));
+
+    st = run_capture(child_leaks_one_fatal_quiet, g_err, sizeof(g_err));
+    ASSERT(st == XXC_LEAK_EXIT_CODE);
+    ASSERT(g_err[0] == '\0');
+
+    st = run_capture(child_clean, g_err, sizeof(g_err));
+    ASSERT(st == 0);
+    ASSERT(g_err[0] == '\0');
+
+    st = run_capture(child_leaks_but_fails, g_err, sizeof(g_err));
+    ASSERT(st == 3);
+    return true;
+}
+
+static void *g_held;
+
+static int child_sees_parent_heap(void *arg)
+{
+    (void)arg;
+    leak_mark_t zero = { 0 };
+    return leak_count_since(zero) == 0 ? 0 : 1;
+}
+
+static bool test_child_does_not_report_parent_heap(void)
+{
+    g_held = malloc(100);
+    ASSERT(run_in_child_quiet(child_sees_parent_heap, nullptr) == 0);
+    free(g_held);
+    return true;
+}
+
+#endif
+
+#define MT_THREADS 4
+#define MT_BLOCKS  500
+
+static void *g_mt[MT_THREADS][MT_BLOCKS];
+
+static void *mt_alloc(void *arg)
+{
+    size_t t = (size_t)(uintptr_t)arg;
+    for (size_t i = 0; i < MT_BLOCKS; i++)
+    {
+        g_mt[t][i] = malloc(16 + i);
+        if (g_mt[t][i] == nullptr)
+            return (void *)1;
+        memset(g_mt[t][i], (int)t, 16 + i);
+    }
+    return nullptr;
+}
+
+static bool test_threads_and_cross_thread_free(void)
+{
+    leak_mark_t m = leak_mark();
+    thread_t th[MT_THREADS];
+
+    for (size_t t = 0; t < MT_THREADS; t++)
+        ASSERT(thread_create(&th[t], mt_alloc, (void *)(uintptr_t)t, nullptr) == THREAD_SUCCESS);
+    for (size_t t = 0; t < MT_THREADS; t++)
+    {
+        void *ret = (void *)1;
+        thread_join(th[t], &ret);
+        ASSERT(ret == nullptr);
+    }
+    ASSERT(leak_count_since(m) == (size_t)MT_THREADS * MT_BLOCKS);
+
+    for (size_t t = 0; t < MT_THREADS; t++)
+        for (size_t i = 0; i < MT_BLOCKS; i++)
+            free(g_mt[t][i]);
+
+    ASSERT(leak_count_since(m) == 0);
+    ASSERT(leak_check());
+    return true;
+}
+
+static bool test_many_blocks_grow_table(void)
+{
+    enum { N = 20000 };
+    leak_mark_t m = leak_mark();
+    void **v = (void **)malloc(N * sizeof(void *));
+    ASSERT(v != nullptr);
+
+    for (int i = 0; i < N; i++)
+        v[i] = malloc(8);
+    ASSERT(leak_count_since(m) == N + 1);
+
+    for (int i = 0; i < N; i += 2)
+        free(v[i]);
+    for (int i = 1; i < N; i += 2)
+        free(v[i]);
+    free(v);
+    ASSERT(leak_count_since(m) == 0);
+    ASSERT(leak_check());
+    return true;
+}
+
+int program(parr_t csArgs)
+{
+    (void)csArgs;
+
+    if (!leak_enabled())
+    {
+        RUN_TEST(test_stubs_when_disabled);
+        printf("leak_trace_test: tracing not built in (make LEAK_TRACE=1); only stubs checked\n");
+        return g_tests_run == g_tests_passed ? 0 : 1;
+    }
+
+    RUN_TEST(test_count_and_bytes);
+    RUN_TEST(test_stats);
+    RUN_TEST(test_usable_size_is_exact);
+    RUN_TEST(test_malloc_zero_and_free_null);
+    RUN_TEST(test_calloc_zeroed_and_overflow);
+    RUN_TEST(test_alignment);
+    RUN_TEST(test_realloc_moves_and_keeps_data);
+    RUN_TEST(test_fill_patterns);
+    RUN_TEST(test_ignore);
+    RUN_TEST(test_threads_and_cross_thread_free);
+    RUN_TEST(test_many_blocks_grow_table);
+#if defined(__linux__)
+    RUN_TEST(test_report_groups_sites);
+    RUN_TEST(test_report_names_class);
+    RUN_TEST(test_check_detects_overflow);
+    RUN_TEST(test_check_detects_underflow);
+    RUN_TEST(test_check_detects_write_after_free);
+    RUN_TEST(test_fatal_errors);
+    RUN_TEST(test_exit_report);
+    RUN_TEST(test_child_does_not_report_parent_heap);
+#endif
+
+    if (g_tests_run == g_tests_passed)
+        printf("leak_trace_test: all %d tests passed\n", g_tests_run);
+    else
+        printf("leak_trace_test: %d of %d tests FAILED\n", g_tests_run - g_tests_passed, g_tests_run);
+    return g_tests_run == g_tests_passed ? 0 : 1;
+}

@@ -18,6 +18,9 @@ extern void __xxc_heap_fork_release(void);
 extern void __xxc_env_fork_prepare(void);
 extern void __xxc_env_fork_release(void);
 extern void __xxc_cio_fork_child(void);
+#ifdef XXC_LEAK_TRACE
+#include <sys_alloc.h>
+#endif
 
 int proc_pipe(proc_fd_t fds[2], u32 flags)
 {
@@ -102,6 +105,9 @@ proc_pid_t proc_fork(void)
     {
         __xxc_cio_fork_child();
         atomic_i32_store(&__xxc_self->tid, (i32)sys_gettid());
+#ifdef XXC_LEAK_TRACE
+        __xxc_leak_fork_child();
+#endif
     }
 
     __xxc_heap_fork_release();

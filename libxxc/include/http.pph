@@ -66,7 +66,7 @@ CLASS(HTTPConnection)
     METHOD(bool,   send_request,    (void *self, const char *method, const char *path, const char *host))
     METHOD(bool,   send_request_ex, (void *self, const char *method, const char *path, const char *host,
                                      const char *extra_headers, const void *body, size_t body_len))
-    METHOD(bool,   send_response,   (void *self, int status_code, const char *content_type, const char *body))
+    METHOD(bool,   send_response,   (void *self, http_status_code_t status_code, const char *content_type, const char *body))
 
     METHOD(dstr_t, read_line,       (void *self))
     METHOD(dstr_t, read_body,       (void *self))
@@ -84,7 +84,7 @@ METHOD_PROTO(HTTPConnection, void,   set_deadline,    (void *self, u64 absolute_
 METHOD_PROTO(HTTPConnection, bool,   send_request,    (void *self, const char *method, const char *path, const char *host));
 METHOD_PROTO(HTTPConnection, bool,   send_request_ex, (void *self, const char *method, const char *path, const char *host,
                                                        const char *extra_headers, const void *body, size_t body_len));
-METHOD_PROTO(HTTPConnection, bool,   send_response,   (void *self, int status_code, const char *content_type, const char *body));
+METHOD_PROTO(HTTPConnection, bool,   send_response,   (void *self, http_status_code_t status_code, const char *content_type, const char *body));
 METHOD_PROTO(HTTPConnection, dstr_t, read_line,       (void *self));
 METHOD_PROTO(HTTPConnection, dstr_t, read_body,       (void *self));
 METHOD_PROTO(HTTPConnection, bool,   read_response,   (void *self, http_response_t *out, size_t max_body));
@@ -161,7 +161,7 @@ CLASS(HTTPResponse)
     METHOD(bool,         send,        (void *self, int status, const char *content_type, const void *body, size_t len))
     METHOD(bool,         send_text,   (void *self, int status, const char *content_type, const char *body))
     METHOD(bool,         send_file,   (void *self, const char *path, const char *content_type))
-    METHOD(bool,         redirect,    (void *self, int status, const char *location))
+    METHOD(bool,         redirect,    (void *self, http_status_code_t status, const char *location))
 };
 
 CLASS_EXPORT(HTTPResponse);
@@ -176,7 +176,7 @@ METHOD_PROTO(HTTPResponse, bool,         end,        (void *self));
 METHOD_PROTO(HTTPResponse, bool,         send,       (void *self, int status, const char *content_type, const void *body, size_t len));
 METHOD_PROTO(HTTPResponse, bool,         send_text,  (void *self, int status, const char *content_type, const char *body));
 METHOD_PROTO(HTTPResponse, bool,         send_file,  (void *self, const char *path, const char *content_type));
-METHOD_PROTO(HTTPResponse, bool,         redirect,   (void *self, int status, const char *location));
+METHOD_PROTO(HTTPResponse, bool,         redirect,   (void *self, http_status_code_t status, const char *location));
 
 void http_serve_static(HTTPRequest *req, HTTPResponse *res, const char *root, const char *prefix);
 

@@ -4,6 +4,7 @@
 
 #include <thread.pph>
 #include <alloc.h>
+#include <atomic.h>
 
 CLASS_INFO_ROOT(Thread);
 
@@ -14,6 +15,7 @@ CONSTRUCTOR(Thread)
     self->owns_target = false;
     self->started = false;
     self->joined = false;
+    self->state = nullptr;
 
     METHOD_LINK(Thread, start);
     METHOD_LINK(Thread, start_detached);
@@ -23,19 +25,41 @@ CONSTRUCTOR(Thread)
     METHOD_LINK(Thread, get_id);
 }
 
+typedef struct {
+    Runnable    *target;
+    bool         owns_target;
+    atomic_i32_t refs;
+} thread_state_t;
+
+static void thread_state_release(thread_state_t *st)
+{
+    if (atomic_i32_fetch_sub(&st->refs, 1) != 1)
+        return;
+    if (st->owns_target && st->target)
+        REMOVE(st->target);
+    free(st);
+}
+
 DECONSTRUCTOR(Thread)
 {
     if (self->started && !self->joined && self->handle != nullptr)
         thread_detach(self->handle);
 
-    if (self->owns_target && self->target)
+    if (self->state != nullptr)
+    {
+        thread_state_release((thread_state_t *)self->state);
+        self->state = nullptr;
+    }
+    else if (self->owns_target && self->target)
         REMOVE(self->target);
 }
 
 static void *thread_trampoline(void *arg)
 {
-    Thread *self = (Thread *)arg;
-    return CALL(self->target, run);
+    thread_state_t *st = (thread_state_t *)arg;
+    void *ret = CALL(st->target, run);
+    thread_state_release(st);
+    return ret;
 }
 
 typedef struct {
@@ -59,10 +83,21 @@ IMPLEMENT(Thread, bool, start, (void *self))
     if (this->started || !this->target)
         return false;
 
-    thread_attr_t attr = THREAD_ATTR_INIT;
-    if (thread_create(&this->handle, thread_trampoline, this, &attr) != THREAD_SUCCESS)
+    thread_state_t *st = (thread_state_t *)malloc(sizeof(thread_state_t));
+    if (st == nullptr)
         return false;
+    st->target = this->target;
+    st->owns_target = this->owns_target;
+    atomic_i32_init(&st->refs, 2);
 
+    thread_attr_t attr = THREAD_ATTR_INIT;
+    if (thread_create(&this->handle, thread_trampoline, st, &attr) != THREAD_SUCCESS)
+    {
+        free(st);
+        return false;
+    }
+
+    this->state = st;
     this->started = true;
     return true;
 }

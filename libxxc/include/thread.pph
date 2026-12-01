@@ -16,6 +16,7 @@ CLASS(Thread)
     FIELD(bool, owns_target)
     FIELD(bool, started)
     FIELD(bool, joined)
+    FIELD(void *, state)
 
     METHOD(bool,   start,          (void *self))
     METHOD(bool,   start_detached, (void *self))

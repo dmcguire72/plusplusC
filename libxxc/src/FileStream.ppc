@@ -429,6 +429,13 @@ static FileStream *g_stdin_stream;
 static FileStream *g_stdout_stream;
 static FileStream *g_stderr_stream;
 
+static void io_streams_are_permanent(void)
+{
+    XXC_LEAK_IGNORE_OBJECT(g_stdin_stream);
+    XXC_LEAK_IGNORE_OBJECT(g_stdout_stream);
+    XXC_LEAK_IGNORE_OBJECT(g_stderr_stream);
+}
+
 #ifdef _WIN32
 #include <windows.h>
 
@@ -443,6 +450,7 @@ void xxc_io_init(void)
     g_stdin_stream->owns_fd  = false;
     g_stdout_stream->owns_fd = false;
     g_stderr_stream->owns_fd = false;
+    io_streams_are_permanent();
 }
 
 #elif defined(__UEFI__)
@@ -460,6 +468,7 @@ void xxc_io_init(void)
     g_stdout_stream->owns_fd = false;
     g_stderr_stream->owns_fd = false;
     g_stdin_stream->owns_fd  = false;
+    io_streams_are_permanent();
 }
 
 #elif defined(__linux__) || defined(__FreeBSD__)
@@ -477,6 +486,7 @@ void xxc_io_init(void)
     g_stdout_stream->owns_fd = false;
     g_stderr_stream->owns_fd = false;
     g_stdin_stream->owns_fd = false;
+    io_streams_are_permanent();
 }
 
 #endif

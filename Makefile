@@ -21,12 +21,18 @@
 #   USE_SHARED=1      link tests/demos against the shared libraries
 #   STATIC_PIE=0      link static executables as -static -no-pie instead of -static-pie
 #   STACK_PROTECTOR=0 build without -fstack-protector
+#   LEAK_TRACE=1      leak/heap-error tracing (see libminicrt/include/leak.h);
+#                     builds into build-leak unless BUILD is given
 #   PREFIX=/usr/local install prefix
 #   DESTDIR=          staging root for packaging
 #   V=1               show full compiler commands
 #   COVERAGE_MIN=N    make coverage fails below N% line coverage
 
 CC         ?= cc
+LEAK_TRACE ?= 0
+ifeq ($(LEAK_TRACE),1)
+  BUILD    ?= build-leak
+endif
 BUILD      ?= build
 PREFIX     ?= /usr/local
 DESTDIR    ?=
@@ -48,11 +54,12 @@ include platform/platform.mk
 include libminicrt/libminicrt.mk
 include libxxc/libxxc.mk
 
-TESTS = test leak_test initfini_test stackframe_test
+TESTS = test leak_test leak_trace_test initfini_test stackframe_test
 DEMOS = app socket
 
 test_SRC      = test/test.ppc
 leak_test_SRC = test/leak.ppc
+leak_trace_test_SRC = test/leak_trace.ppc
 initfini_test_SRC = test/initfini.ppc
 stackframe_test_SRC = test/stackframe.ppc
 app_SRC       = examples/app-demo.ppc
@@ -93,7 +100,7 @@ $(COVRT_OBJ): tools/gcov/covrt.c
 	$(Q)$(CC) -std=$(STD) -O1 $(FREESTANDING) -Ilibminicrt/include -Iplatform -c $< -o $@
 endif
 
-$(shell mkdir -p $(BUILD); echo "USE_SHARED=$(USE_SHARED) LTO=$(LTO) CC=$(CC) PIE=$(STATIC_PIE) SSP=$(STACK_PROTECTOR)" | cmp -s - $(EXEC_STAMP) || echo "USE_SHARED=$(USE_SHARED) LTO=$(LTO) CC=$(CC) PIE=$(STATIC_PIE) SSP=$(STACK_PROTECTOR)" > $(EXEC_STAMP))
+$(shell mkdir -p $(BUILD); echo "USE_SHARED=$(USE_SHARED) LTO=$(LTO) CC=$(CC) PIE=$(STATIC_PIE) SSP=$(STACK_PROTECTOR) LEAK=$(LEAK_TRACE)" | cmp -s - $(EXEC_STAMP) || echo "USE_SHARED=$(USE_SHARED) LTO=$(LTO) CC=$(CC) PIE=$(STATIC_PIE) SSP=$(STACK_PROTECTOR) LEAK=$(LEAK_TRACE)" > $(EXEC_STAMP))
 
 define PROGRAM_RULE
 $$(BUILD)/prog/$(1).o: $$($(1)_SRC) $$(EXEC_STAMP)

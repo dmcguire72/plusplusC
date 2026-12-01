@@ -64,15 +64,15 @@ XXC_PE_INITSEC(".CRT$XTZ") XXC_USED static xxc_pe_fn const xxc_xt_end   = 0;
     #pragma section(".rdata$xxc_ta", read)
     #pragma section(".rdata$xxc_tz", read)
 
-    __declspec(allocate(".rdata$xxc_ia")) static const xxc_initrec_t xxc_ir_begin = { 0, 0 };
-    __declspec(allocate(".rdata$xxc_iz")) static const xxc_initrec_t xxc_ir_end   = { 0, 0 };
-    __declspec(allocate(".rdata$xxc_ta")) static const xxc_initrec_t xxc_tr_begin = { 0, 0 };
-    __declspec(allocate(".rdata$xxc_tz")) static const xxc_initrec_t xxc_tr_end   = { 0, 0 };
+    __declspec(allocate(".rdata$xxc_ia")) static const xxc_initrec_t *const xxc_ir_begin = 0;
+    __declspec(allocate(".rdata$xxc_iz")) static const xxc_initrec_t *const xxc_ir_end   = 0;
+    __declspec(allocate(".rdata$xxc_ta")) static const xxc_initrec_t *const xxc_tr_begin = 0;
+    __declspec(allocate(".rdata$xxc_tz")) static const xxc_initrec_t *const xxc_tr_end   = 0;
 
     static void xxc_pe_run_ctor_records(void)
     {
-        const xxc_initrec_t *b = &xxc_ir_begin;
-        const xxc_initrec_t *e = &xxc_ir_end;
+        const xxc_initrec_t *const *b = &xxc_ir_begin;
+        const xxc_initrec_t *const *e = &xxc_ir_end;
         u32  done = 0;
         bool have_done = false;
         XXC_PE_OPAQUE(b);
@@ -82,9 +82,10 @@ XXC_PE_INITSEC(".CRT$XTZ") XXC_USED static xxc_pe_fn const xxc_xt_end   = 0;
         {
             bool found = false;
             u32  best = 0;
-            for (const xxc_initrec_t *p = b; p < e; p++)
+            for (const xxc_initrec_t *const *pp = b; pp < e; pp++)
             {
-                if (p->fn == nullptr || (have_done && p->prio <= done))
+                const xxc_initrec_t *p = *pp;
+                if (p == nullptr || p->fn == nullptr || (have_done && p->prio <= done))
                     continue;
                 if (!found || p->prio < best)
                 {
@@ -94,9 +95,12 @@ XXC_PE_INITSEC(".CRT$XTZ") XXC_USED static xxc_pe_fn const xxc_xt_end   = 0;
             }
             if (!found)
                 break;
-            for (const xxc_initrec_t *p = b; p < e; p++)
-                if (p->fn != nullptr && p->prio == best)
+            for (const xxc_initrec_t *const *pp = b; pp < e; pp++)
+            {
+                const xxc_initrec_t *p = *pp;
+                if (p != nullptr && p->fn != nullptr && p->prio == best)
                     p->fn();
+            }
             done = best;
             have_done = true;
         }
@@ -104,8 +108,8 @@ XXC_PE_INITSEC(".CRT$XTZ") XXC_USED static xxc_pe_fn const xxc_xt_end   = 0;
 
     static void xxc_pe_run_dtor_records(void)
     {
-        const xxc_initrec_t *b = &xxc_tr_begin;
-        const xxc_initrec_t *e = &xxc_tr_end;
+        const xxc_initrec_t *const *b = &xxc_tr_begin;
+        const xxc_initrec_t *const *e = &xxc_tr_end;
         u32  done = 0;
         bool have_done = false;
         XXC_PE_OPAQUE(b);
@@ -115,9 +119,10 @@ XXC_PE_INITSEC(".CRT$XTZ") XXC_USED static xxc_pe_fn const xxc_xt_end   = 0;
         {
             bool found = false;
             u32  best = 0;
-            for (const xxc_initrec_t *p = b; p < e; p++)
+            for (const xxc_initrec_t *const *pp = b; pp < e; pp++)
             {
-                if (p->fn == nullptr || (have_done && p->prio >= done))
+                const xxc_initrec_t *p = *pp;
+                if (p == nullptr || p->fn == nullptr || (have_done && p->prio >= done))
                     continue;
                 if (!found || p->prio > best)
                 {
@@ -127,10 +132,11 @@ XXC_PE_INITSEC(".CRT$XTZ") XXC_USED static xxc_pe_fn const xxc_xt_end   = 0;
             }
             if (!found)
                 break;
-            for (const xxc_initrec_t *p = e; p > b; )
+            for (const xxc_initrec_t *const *pp = e; pp > b; )
             {
-                --p;
-                if (p->fn != nullptr && p->prio == best)
+                --pp;
+                const xxc_initrec_t *p = *pp;
+                if (p != nullptr && p->fn != nullptr && p->prio == best)
                     p->fn();
             }
             done = best;

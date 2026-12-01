@@ -1,8 +1,16 @@
 // ++C C Runtime Library (libminicrt)
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
+
 #include <atexit.h>
 #include <crt_lock.h>
+#ifndef __UEFI__
+#include <thread.h>
+#endif
+#ifdef XXC_LEAK_TRACE
+#include <leak.h>
+#include <sys_alloc.h>
+#endif
 
 #ifdef __UEFI__
 #include <sys_uefi.h>
@@ -45,6 +53,16 @@ static int handler_count = 0;
 static crt_lock_t g_atexit_lock = CRT_LOCK_INIT;
 static bool g_exiting = false;
 
+static XXC_NORETURN void park_forever(void)
+{
+#ifdef __UEFI__
+    __NORETURN__
+#else
+    for (;;)
+        thread_sleep_ms(1000);
+#endif
+}
+
 int atexit(atexit_func_t func)
 {
     if (func == nullptr)
@@ -67,7 +85,7 @@ XXC_NORETURN void exit(int status)
     if (g_exiting)
     {
         __crt_lock_release(&g_atexit_lock);
-        __NORETURN__
+        park_forever();
     }
     g_exiting = true;
     __crt_lock_release(&g_atexit_lock);
@@ -93,6 +111,10 @@ XXC_NORETURN void exit(int status)
         __xxc_fini_hook = nullptr;
         hook();
     }
+
+#ifdef XXC_LEAK_TRACE
+    status = __xxc_leak_exit(status);
+#endif
 
 #if defined(_WIN32)
     ExitProcess((UINT)status);

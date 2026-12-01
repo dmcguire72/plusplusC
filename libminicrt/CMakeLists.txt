@@ -3,6 +3,8 @@ if (NOT TARGET minicrt)
         ${CMAKE_CURRENT_SOURCE_DIR}/include/def.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/alloc.c
         ${CMAKE_CURRENT_SOURCE_DIR}/include/alloc.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/leaktrace.c
+        ${CMAKE_CURRENT_SOURCE_DIR}/include/leak.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/atexit.c
         ${CMAKE_CURRENT_SOURCE_DIR}/include/atexit.h
         ${CMAKE_CURRENT_SOURCE_DIR}/src/stackprot.c

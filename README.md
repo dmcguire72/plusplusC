@@ -615,3 +615,79 @@ void cond_demo(void)
     cond_destroy(&cv);
 }
 ```
+
+### Leak tracing
+
+```bash
+make LEAK_TRACE=1                 # builds into build-leak
+cmake -B build -DXXC_LEAK_TRACE=ON
+```
+
+It reports:
+
+- **leaks** at `exit()` (after global destructors), grouped by allocation site;
+  class instances are named (`[Conn]`)
+- **double free**, free of a pointer `malloc` never returned (including pointers into
+  the middle of a block), and bad `realloc`/`malloc_usable_size`
+- **buffer overflow / underflow** (16 byte redzones, checked on `free` and by `leak_check()`)
+- **writes to freed memory** (freed blocks are poisoned and quarantined; checked when
+  they leave the quarantine and by `leak_check()`)
+- new memory is filled with `0xCD`, so reads of uninitialised memory stand out
+
+Errors print a report to stderr and trap (`SIGILL`). Leaks are only reported.
+
+```
+xxc-leak: memory leaks detected:
+xxc-leak:   12 byte(s) in 1 block(s) [Conn] allocated from 0x7f1f972d3198 (exe+0x1198)
+xxc-leak:     first: block 0x7f1f971d0090, 12 byte(s), allocation #10
+xxc-leak: LEAK SUMMARY: 1 block(s), 12 byte(s) in 1 site(s)
+```
+
+Sites are return addresses written as `(module+0xOFFSET)`; the module is `exe`, or the
+shared library the address is in (`minicrt.dll`, ...). Turn them into function and
+`file:line` (build with `-g`):
+
+```sh
+./prog 2>&1 | tools/leak-symbolize.sh ./prog
+```
+
+With MSVC/PDB builds use a debugger instead, e.g. WinDbg `ln minicrt+0x89e3` for a site
+`(minicrt.dll+0x89e4)` (subtract one: it is a return address).
+
+On Windows, an access violation while tracing is also described before the process dies.
+An address like `0xDDDD...` is a pointer read out of freed memory, `0xCDCD...` out of
+memory that was never initialised:
+
+```
+xxc-leak: access violation reading address 0xdddddddddddddddd on thread 4120
+xxc-leak:   faulting instruction at 0x7ff6... (xxc.dll+0x1a2b)
+xxc-leak:   the address looks like a pointer read out of freed memory (use after free)
+```
+
+Runtime options, in the `XXC_LEAK` environment variable (comma separated):
+
+| Value   | Effect                                                              |
+|---------|---------------------------------------------------------------------|
+| `quiet` | no leak report at exit (errors are still fatal)                     |
+| `fatal` | exit with `XXC_LEAK_EXIT_CODE` (77) if leaks were found and the exit code was 0 |
+
+API (`<leak.h>`, always available; harmless stubs when tracing is off):
+
+```c
+#include <leak.h>
+
+leak_mark_t m = leak_mark();            // checkpoint
+run_the_thing_under_test();
+if (leak_count_since(m) != 0)
+    leak_report_since(m);               // prints the blocks, returns how many
+
+leak_check();                           // verify every redzone / freed block now
+leak_tag(p, "name");                    // label a block in reports (static string)
+leak_ignore(p);                         // intentionally never freed: never reported
+leak_baseline();                        // forget everything allocated so far
+leak_stats_t st; leak_stats(&st);
+```
+
+`XXC_LEAK_IGNORE_OBJECT(obj)` does the same for a class instance and compiles to
+nothing without tracing. A process created with `proc_fork` only reports what it
+allocated itself.

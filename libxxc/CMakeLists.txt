@@ -137,6 +137,15 @@ if (NOT TARGET xxc)
         minicrt_shared
     )
 
+    if (WIN32)
+        target_sources(xxc_http PRIVATE
+            $<TARGET_OBJECTS:xxc_ssp>
+        )
+        target_link_libraries(xxc_http PRIVATE
+            sys_win32_dll
+        )
+    endif()
+
     add_library(xxc_shared INTERFACE)
 
     target_link_libraries(xxc_shared INTERFACE

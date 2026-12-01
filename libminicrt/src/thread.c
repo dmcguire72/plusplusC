@@ -5,6 +5,7 @@
 #include <thread.h>
 #include <atomic.h>
 #include <alloc.h>
+#include <leak.h>
 #include <mem.h>
 #include <atexit.h>
 #include <crt_lock.h>
@@ -445,6 +446,7 @@ thread_t thread_self(void)
     {
         t = (struct xxc_thread *)calloc(1, sizeof(*t));
         if (!t) return nullptr;
+        XXC_LEAK_IGNORE(t);
         t->tid = GetCurrentThreadId();
         atomic_i32_init(&t->state, WT_DETACHED);
         TlsSetValue(idx, t);

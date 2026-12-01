@@ -69,7 +69,7 @@ function(xxc_freestanding_link_options target)
             target_link_options(${target} PRIVATE
                 $<$<NOT:$<CONFIG:Debug>>:/OPT:REF>
                 $<$<NOT:$<CONFIG:Debug>>:/OPT:ICF>
-                $<$<NOT:$<CONFIG:Debug>>:/INCREMENTAL:NO>
+                /INCREMENTAL:NO
                 /IGNORE:4210 # oh no, we arent using microslop's SpEcIaL cRt, who cares
             )
             if (tgt_type STREQUAL "SHARED_LIBRARY")

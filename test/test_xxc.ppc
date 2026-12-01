@@ -995,8 +995,12 @@ static int child_xxc_out_of_memory(void *arg)
         if (CALL(AS(Stream, ms), fputs, big) != -1) return 35;
     }
 
+#ifndef XXC_LEAK_TRACE
     if (!oom_free_one(&held, fr_usable))          return 40;
     if (thread_new_fn(return_arg, nullptr) != nullptr)  return 41;
+#else
+    (void)fr_usable;
+#endif
 
     oom_end(held);
     REMOVE(ap);

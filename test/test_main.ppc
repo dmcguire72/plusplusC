@@ -701,7 +701,9 @@ static long rss_pages(void)
 
 static bool test_alloc_basics(void)
 {
-    ASSERT(malloc(0) != nullptr);                     
+    void *z = malloc(0);
+    ASSERT(z != nullptr);
+    free(z);
     void *a = malloc(0), *b = malloc(0);
     ASSERT(a && b && a != b);
     free(a); free(b);
@@ -746,9 +748,7 @@ static bool test_alloc_size_classes(void)
         if (us != last) { distinct++; last = us; }
         prev = us;
     }
-#if defined(__linux__) || defined(__FreeBSD__)
-    
-    
+#if (defined(__linux__) || defined(__FreeBSD__)) && !defined(XXC_LEAK_TRACE)
     ASSERT(distinct == 32);
     ASSERT(prev == 8192);
 #else
@@ -844,8 +844,11 @@ static bool test_alloc_realloc(void)
     
     u8 *s = (u8 *)malloc(1000);
     size_t us = malloc_usable_size(s);
+#ifndef XXC_LEAK_TRACE
     ASSERT(realloc(s, us) == s);
     ASSERT(realloc(s, us - 8) == s);                
+#endif
+    (void)us;
     free(s);
 
     

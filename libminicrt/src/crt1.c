@@ -7,6 +7,10 @@
 #include <parr.h>
 #include <alloc.h>
 
+#ifndef XXC_WIN32_WINDOWED
+extern int program(parr_t csArgs);
+#endif
+
 extern void sio_init(unsigned int out, unsigned int err);
 
 extern void xxc_io_init(void);
@@ -35,8 +39,6 @@ XXC_NORETURN void pluspluscBoot(HINSTANCE hInstance, HINSTANCE hPrevInstance, LP
     /* GCOV_EXCL_STOP */
 }
 #else
-extern int program(parr_t csArgs);
-
 XXC_NORETURN void pluspluscBoot(int argc, char **argv)
 {
     sio_init(STD_OUTPUT_HANDLE, STD_ERROR_HANDLE);

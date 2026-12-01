@@ -53,6 +53,13 @@
 
 #define __NORETURN__ XXC_TRAP(); XXC_PARK();
 
+#if defined(_MSC_VER) && !defined(__clang__)
+    #pragma intrinsic(_ReturnAddress)
+    #define XXC_RETURN_ADDRESS() _ReturnAddress()
+#else
+    #define XXC_RETURN_ADDRESS() __builtin_return_address(0)
+#endif
+
 #if defined(__has_attribute)
     #if __has_attribute(no_stack_protector)
         #define XXC_NO_SSP __attribute__((no_stack_protector))
@@ -234,8 +241,9 @@
 
     #define XXC_INITREC_(sec, fn, prio)                                          \
         static void fn(void);                                                    \
-        __declspec(allocate(sec)) static const xxc_initrec_t XXC_PASTE(fn, _rec) = \
-            { (u32)(prio), fn };                                                 \
+        static const xxc_initrec_t XXC_PASTE(fn, _rec) = { (u32)(prio), fn };    \
+        __declspec(allocate(sec)) static const xxc_initrec_t *const              \
+            XXC_PASTE(fn, _recp) = &XXC_PASTE(fn, _rec);                         \
         static void fn(void)
 
     #define XXC_CONSTRUCTOR(fn, prio)   XXC_INITREC_(".rdata$xxc_im", fn, prio)

@@ -7,6 +7,18 @@ EXPORTS
     free
     malloc_usable_size
 
+    leak_enabled
+    leak_stats
+    leak_mark
+    leak_count_since
+    leak_bytes_since
+    leak_report_since
+    leak_report
+    leak_check
+    leak_tag
+    leak_ignore
+    leak_baseline
+
     memcmp
     memcpy
     memmove

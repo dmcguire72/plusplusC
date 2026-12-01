@@ -39,6 +39,7 @@ set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+option(XXC_LEAK_TRACE "Track allocations: report leaks at exit, catch double/invalid free, overflows and writes to freed memory (see libminicrt/include/leak.h)" OFF)
 option(XXC_BUILD_TEST "Build the ++C test executable" ${PROJECT_IS_TOP_LEVEL})
 option(XXC_BUILD_DEMO "Build the ++C demo executable" ${PROJECT_IS_TOP_LEVEL})
 option(XXC_STATIC_PIE "Link static executables as -static-pie (self-relocating) instead of -static -no-pie" ON)
@@ -46,6 +47,12 @@ option(XXC_TESTS_USES_SHARED "Link the tests against the shared minicrt/xxc libr
 option(XXC_DEMO_USES_SHARED "Link the demo against the shared minicrt/xxc libraries when available" OFF)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompileOptions.cmake")
+
+if (XXC_LEAK_TRACE)
+    # global on purpose: the CRT, libxxc (class names in reports) and the
+    # consumers must all agree
+    add_compile_definitions(XXC_LEAK_TRACE=1)
+endif()
 
 add_subdirectory(platform)
 add_subdirectory(libminicrt)
@@ -112,6 +119,7 @@ if (XXC_BUILD_TEST)
 
     xxc_add_test(test         test/test.ppc)
     xxc_add_test(leak_test    test/leak.ppc)
+    xxc_add_test(leak_trace_test test/leak_trace.ppc)
     xxc_add_test(alloc_mt_test test/alloc_mt.ppc)
     xxc_add_test(initfini_test test/initfini.ppc)
     xxc_add_test(stackframe_test test/stackframe.ppc)

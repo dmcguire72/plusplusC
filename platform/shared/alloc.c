@@ -469,14 +469,20 @@ static XXC_NOINLINE xxc_heap *heap_acquire(void)
 }
 
 #if !defined(_WIN32)
-ALLOC_CLASSIFIER void __xxc_heap_fork_prepare(void)
+void __xxc_heap_fork_prepare(void)
 {
+#ifdef XXC_LEAK_TRACE
+    __xxc_leak_fork_prepare();
+#endif
     __crt_lock_acquire(&arena_get()->lock);
 }
 
-ALLOC_CLASSIFIER void __xxc_heap_fork_release(void)
+void __xxc_heap_fork_release(void)
 {
     __crt_lock_release(&arena_get()->lock);
+#ifdef XXC_LEAK_TRACE
+    __xxc_leak_fork_release();
+#endif
 }
 #endif
 

@@ -4,6 +4,7 @@
 
 #include <def.h>
 #include <alloc.h>
+#include <leak.h>
 #include <mem.h>
 #include <crt_lock.h>
 #include <windows.h>
@@ -51,6 +52,7 @@ static void *emutls_aligned_alloc(size_t size, size_t align)
     if (align < sizeof(void *)) align = sizeof(void *);
     void *raw = malloc(size + align - 1 + sizeof(void *));
     if (raw == nullptr) return nullptr;
+    XXC_LEAK_IGNORE(raw);
     uintptr_t p = ((uintptr_t)raw + sizeof(void *) + align - 1) & ~(uintptr_t)(align - 1);
     ((void **)p)[-1] = raw;
     return (void *)p;
@@ -84,6 +86,7 @@ void *__emutls_get_address(void *object)
     {
         arr = (emutls_array_t *)calloc(1, sizeof(*arr));
         if (arr == nullptr) emutls_oom();
+        XXC_LEAK_IGNORE(arr);
         TlsSetValue(slot, arr);
     }
 
@@ -92,6 +95,7 @@ void *__emutls_get_address(void *object)
         size_t newcap = index + 16;
         void **p = (void **)realloc(arr->slots, newcap * sizeof(void *));
         if (p == nullptr) emutls_oom();
+        XXC_LEAK_IGNORE(p);
         memset(p + arr->cap, 0, (newcap - arr->cap) * sizeof(void *));
         arr->slots = p;
         arr->cap = newcap;

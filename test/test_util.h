@@ -11,6 +11,7 @@
 #include <mem.h>
 #include <atexit.h>
 #include <alloc.h>
+#include <leak.h>
 #include "test.h"
 
 #if defined(__linux__)
@@ -65,6 +66,7 @@ static int run_in_child(int (*fn)(void *), void *arg)
         return -1000;
     if (pid == 0)
     {
+        leak_baseline();
         int r = fn(arg);
         exit(r);
     }
@@ -140,6 +142,7 @@ static int run_in_child_quiet(int (*fn)(void *), void *arg)
             syscall(__NR_dup3, nul, 1L, 0L);
             syscall(__NR_dup3, nul, 2L, 0L);
         }
+        leak_baseline();
         int r = fn(arg);
         exit(r);
     }

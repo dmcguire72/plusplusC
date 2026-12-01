@@ -10,6 +10,7 @@
 #include <atexit.h>
 #include <cio.h>
 #include <str.h>
+#include <leak.h>
 
 typedef struct Class Class;
 
@@ -83,6 +84,7 @@ static inline void *c_new(const Class *class)
         return nullptr;
 
     header->class = class;
+    XXC_LEAK_TAG(header, class->name);
 
     object = header + 1;
 
@@ -170,6 +172,8 @@ static inline const Class *c_cached_class(
 
 #define XXC_CLASS_REF(Type) \
     c_cached_class(&Type##__cref, #Type, (C_Constructor)Type##__ctor)
+
+#define XXC_LEAK_IGNORE_OBJECT(object) XXC_LEAK_IGNORE(c_header((object)))
 
 #define AS(Type, object) \
     (c_is_a((object), XXC_CLASS_REF(Type)) \
