@@ -247,26 +247,7 @@ int puts_ds(dstr_t *s)
 
 void fprint_parr_c_string(unsigned int stream, const parr_t *csArr)
 {
-    if (csArr == nullptr) return;
-
-    dstr_t out = dstr_new("[");
-
-    for (size_t i = 0; i < csArr->len; i++)
-    {
-        const char *item = (const char*)csArr->data[i];
-
-        dstr_append_char(&out, '"');
-        if (item)
-            dstr_append(&out, item);
-        dstr_append_char(&out, '"');
-
-        if (i + 1 < csArr->len)
-            dstr_append(&out, ", ");
-    }
-
-    dstr_append_char(&out, ']');
-    dstr_append_char(&out, '\n');
-
+    dstr_t out = parr_to_dstr(csArr);
     fputs(out.data, stream);
     dstr_free(&out);
 }
