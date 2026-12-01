@@ -47,6 +47,15 @@ int __uefi_getchar(void)
     }
 }
 
+int __uefi_poll_key(void)
+{
+    EFI_SIMPLE_TEXT_INPUT *in = __uefi_st->ConIn;
+    if (in == nullptr) return -1;
+    EFI_INPUT_KEY key;
+    if (in->ReadKeyStroke(in, &key) != EFI_SUCCESS) return -1;
+    return ((int)key.ScanCode << 16) | (int)key.UnicodeChar;
+}
+
 #define LINE_MAX_ 512
 static char  g_line[LINE_MAX_];
 static size_t g_line_len, g_line_pos;

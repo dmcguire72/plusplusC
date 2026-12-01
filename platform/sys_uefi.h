@@ -13,6 +13,7 @@ extern EFI_HANDLE        __uefi_image;
 
 void   __uefi_write(const char *s, size_t n, unsigned int stream);   /* stream: 0 = out, 1 = err */
 int    __uefi_getchar(void);
+int __uefi_poll_key(void);
 i64    __uefi_read_console(char *buf, size_t n);
 
 #define UEFI_STDIN   ((void *)1)
