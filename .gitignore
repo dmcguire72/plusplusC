@@ -6,3 +6,4 @@ vmlinuz
 /build-cov
 /build-leak
 /vcs-patch
+/build-windows
