@@ -247,7 +247,7 @@ int puts_ds(dstr_t *s)
 
 void fprint_parr_c_string(unsigned int stream, const parr_t *csArr)
 {
-    dstr_t out = parr_to_dstr(csArr);
+    dstr_t out = parr_cs_to_dstr(csArr);
     fputs(out.data, stream);
     dstr_free(&out);
 }
