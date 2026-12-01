@@ -738,7 +738,7 @@ ALLOC_CLASSIFIER size_t __xxc_usable_size(void *ptr)
 
 ALLOC_CLASSIFIER void *__xxc_realloc(void *ptr, size_t size)
 {
-    if (ptr == nullptr) return __xxc_malloc(size);
+    if (ptr == nullptr) return alloc_impl(size, nullptr);
     if (size == 0)
     {
         __xxc_free(ptr);
@@ -757,7 +757,7 @@ ALLOC_CLASSIFIER void *__xxc_realloc(void *ptr, size_t size)
             return ptr;
     }
 
-    void *n = __xxc_malloc(size);
+    void *n = alloc_impl(size, nullptr);
     if (n == nullptr) return nullptr;
     memcpy(n, ptr, usable < size ? usable : size);
     __xxc_free(ptr);
