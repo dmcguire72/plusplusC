@@ -7,3 +7,4 @@ vmlinuz
 /build-leak
 /vcs-patch
 /build-windows
+/hyper-v-vms
