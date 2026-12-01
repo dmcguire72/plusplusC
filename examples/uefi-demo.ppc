@@ -113,7 +113,8 @@ int program(parr_t csArgs)
     for (u32 y = 0; y < disp->height; y++)
     {
         u8 v = (u8)(30 + (y * 120) / disp->height);
-        CALL(disp, fill_rect, 0, (i32)y, W, 1, CALL(disp, color, 10, v / 2, v));
+        u32 row = CALL(disp, color, 10, v / 2, v);
+        CALL(disp, fill_rect, 0, (i32)y, W, 1, row);
     }
 
     parr_t scene = parr_new(nullptr, 0);
@@ -130,7 +131,7 @@ int program(parr_t csArgs)
 
     con->SetCursorPosition(con, 0, 0);
     puts("args=");
-    print_parr_c_string(&csArgs, SIOOUT);
+    print_parr_c_string(&csArgs);
     printf("framebuffer %ux%u, stride %u, %s\n\n",
            disp->width, disp->height, disp->stride, disp->bgr ? "BGRX" : "RGBX");
     for (size_t i = 0; i < scene.len; i++)

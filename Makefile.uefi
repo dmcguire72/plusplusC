@@ -1,5 +1,6 @@
 # ++C Runtime Library
 # Licensed under the MIT License
+
 CC = clang
 CFLAGS = --target=x86_64-unknown-windows -std=gnu2x -O2 \
           -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -mno-red-zone \
@@ -7,6 +8,8 @@ CFLAGS = --target=x86_64-unknown-windows -std=gnu2x -O2 \
           -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
           -Wall -Wno-unused-function
 OVMF ?= /usr/share/OVMF
+OVMF_CODE ?= $(firstword $(wildcard $(OVMF)/OVMF_CODE_4M.fd $(OVMF)/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/qemu/OVMF_CODE.fd))
+OVMF_VARS ?= $(firstword $(wildcard $(OVMF)/OVMF_VARS_4M.fd $(OVMF)/OVMF_VARS.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd /usr/share/edk2/x64/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/qemu/OVMF_VARS.fd))
 
 APP ?= uefi-demo
 
@@ -60,23 +63,26 @@ out/disk.img: out/BOOTX64.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/BOOTX64.EFI $@
 
 run: out/disk.img
-	cp $(OVMF)/OVMF_VARS_4M.fd out/vars.fd
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 256 -vga std \
-	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF)/OVMF_CODE_4M.fd \
+	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img
 
 test: out/uefi-test.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/uefi-test.EFI out/disk.img
-	cp $(OVMF)/OVMF_VARS_4M.fd out/vars.fd
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 256 -vga std \
-	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF)/OVMF_CODE_4M.fd \
+	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img
 
 bmp: out/uefi-bmp.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/uefi-bmp.EFI out/disk.img
-	cp $(OVMF)/OVMF_VARS_4M.fd out/vars.fd
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 256 -vga std \
-	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF)/OVMF_CODE_4M.fd \
+	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img
 
 BOOT_INI_BASE = $(strip $(KBASE) $(if $(wildcard $(INITRD)),initrd=\$(INITRD_DST)))
@@ -92,9 +98,10 @@ linux: out/uefi-linux.EFI scripts/mkimage.sh
 	@$(file >>$(BOOT_INI),$(BOOT_INI_ARGS))
 	@echo "$(BOOT_INI)"; cat $(BOOT_INI);
 	SIZE_MB=$(LINUX_SIZE_MB) EXTRA="$(KERNEL):$(KERNEL_DST) $(if $(wildcard $(INITRD)),$(INITRD):$(INITRD_DST)) $(BOOT_INI):boot.ini" sh scripts/mkimage.sh out/uefi-linux.EFI out/disk.img
-	cp $(OVMF)/OVMF_VARS_4M.fd out/vars.fd
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 512 -vga std -serial stdio $(QEMU_FLAGS) \
-	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF)/OVMF_CODE_4M.fd \
+	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
 	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img
 
 clean:

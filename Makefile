@@ -71,9 +71,11 @@ EXEC_STAMP = $(BUILD)/.exec-config
 
 SHFINI_TEST = $(BUILD)/shfini_test
 
+KEEP_LIBS = -Wl,--no-as-needed
+
 ifeq ($(USE_SHARED),1)
   EXEC_DEFS     = -DXXC_USING_SHARED_LIB
-  EXEC_LIBS     = -L$(BUILD) -lxxc_http -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
+  EXEC_LIBS     = -L$(BUILD) $(KEEP_LIBS) -lxxc_http -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
   EXEC_LINK     = $(LDFLAGS_BASE)
   EXEC_DEPS     = $(LIBMINICRT_SO) $(LIBXXC_SO) $(LIBXXC_HTTP_SO)
   SHARED_WANTED = 1
@@ -129,7 +131,7 @@ $(BUILD)/libshfini_b.so: test/shfini_b.c $(BUILD)/libshfini_a.so $(EXEC_STAMP)
 $(SHFINI_TEST): test/shfini.ppc $(CRT0_OBJ) $(BUILD)/libshfini_b.so $(LIBMINICRT_SO) $(LIBXXC_SO) $(EXEC_STAMP)
 	@echo "  LINK    $@"
 	$(Q)$(CC) $(CFLAGS_ALL) $(EXEC_DEFS) -x c -c $< -o $(BUILD)/prog/shfini.o 2>/dev/null || { mkdir -p $(BUILD)/prog; $(CC) $(CFLAGS_ALL) $(EXEC_DEFS) -x c -c $< -o $(BUILD)/prog/shfini.o; }
-	$(Q)$(CC) $(EXEC_LINK) -o $@ $(BUILD)/prog/shfini.o $(CRT0_OBJ) -L$(BUILD) -lshfini_b -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
+	$(Q)$(CC) $(EXEC_LINK) -o $@ $(BUILD)/prog/shfini.o $(CRT0_OBJ) -L$(BUILD) $(KEEP_LIBS) -lshfini_b -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
 
 SHFINI_CHECK = out=$$(./$(SHFINI_TEST)); rc=$$?; \
 	[ "$$rc" = 0 ] && [ "$$out" = "EXE\nB\nA" -o "$$out" = "$$(printf 'EXE\nB\nA')" ] || { echo "FAIL shfini_test (rc=$$rc): $$out"; exit 1; }; echo "shfini_test: destructor order OK"
@@ -149,9 +151,8 @@ $(CLASS_TEST): test/clsx.ppc test/clsmod.h $(CRT0_OBJ) $(BUILD)/libclsmod.so $(L
 	@mkdir -p $(BUILD)/prog
 	@echo "  LINK    $@"
 	$(Q)$(CC) $(CFLAGS_ALL) $(EXEC_DEFS) -x c -c $< -o $(BUILD)/prog/clsx.o
-	$(Q)$(CC) $(EXEC_LINK) -o $@ $(BUILD)/prog/clsx.o $(CRT0_OBJ) -L$(BUILD) -lclsmod -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
+	$(Q)$(CC) $(EXEC_LINK) -o $@ $(BUILD)/prog/clsx.o $(CRT0_OBJ) -L$(BUILD) $(KEEP_LIBS) -lclsmod -lxxc -lminicrt $(EXTRA_LIBS) -Wl,-rpath,'$$ORIGIN'
 
-# class descriptors are private to their module: none may reach a dynamic symbol table
 CLASS_CHECK = ./$(CLASS_TEST) && \
 	for lib in $(LIBXXC_SO) $(LIBXXC_HTTP_SO) $(LIBMINICRT_SO) $(BUILD)/libclsmod.so; do \
 	    if nm -D --defined-only $$lib | grep -q '__Class$$'; then echo "FAIL: $$lib exports a class descriptor"; exit 1; fi; \

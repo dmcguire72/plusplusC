@@ -181,7 +181,8 @@ int program(parr_t csArgs)
     SCOPED_NEW(Display, disp);
     if (display_init(disp))
     {
-        CALL(disp, fill_rect, 0, 0, disp->width, disp->height, CALL(disp, color, 0, 0, 0));
+        u32 black = CALL(disp, color, 0, 0, 0);
+        CALL(disp, fill_rect, 0, 0, disp->width, disp->height, black);
         draw_bgrt_logo(disp);
     }
 
