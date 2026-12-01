@@ -40,9 +40,16 @@ IMPLEMENT(Display, void, put, (void *self, i32 x, i32 y, u32 c))
 IMPLEMENT(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
 {
     Display *d = self;
-    for (i32 j = 0; j < h; j++)
-        for (i32 i = 0; i < w; i++)
-            d->put(d, x + i, y + j, c);
+    i32 x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    i32 x1 = x + w, y1 = y + h;
+    if (x1 > (i32)d->width)  x1 = (i32)d->width;
+    if (y1 > (i32)d->height) y1 = (i32)d->height;
+    for (i32 j = y0; j < y1; j++)
+    {
+        volatile u32 *row = d->fb + (u64)j * d->stride;
+        for (i32 i = x0; i < x1; i++)
+            row[i] = c;
+    }
 }
 
 CONSTRUCTOR(Display)
