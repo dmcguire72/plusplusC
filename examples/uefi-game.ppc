@@ -222,7 +222,7 @@ CLASS_INFO(Player, Entity);
 IMPLEMENT(Player, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
 {
     Player *p = self;
-    Entity *e = &p->base;
+    Entity *e = AS(Entity, p);
     e->age += (u32)dt_ms;
     if (p->invuln_ms > 0) p->invuln_ms -= dt_ms;
     e->x += (i32)(((i64)e->vx * dt_ms) / 1000);
@@ -235,7 +235,7 @@ IMPLEMENT(Player, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
 IMPLEMENT(Player, void, draw, (void *self, Display *d))
 {
     Player *p = self;
-    Entity *e = &p->base;
+    Entity *e = AS(Entity, p);
     if (p->invuln_ms > 0 && ((p->invuln_ms / 90) & 1)) return;
     i32 x = ex(e), y = ey(e), in = e->w / 5;
     u32 edge = palette_color(d, PAL_PLAYER_EDGE), core = palette_color(d, PAL_PLAYER_CORE);
@@ -262,7 +262,7 @@ CLASS_INFO(Gem, Entity);
 IMPLEMENT(Gem, void, draw, (void *self, Display *d))
 {
     Gem *g = self;
-    Entity *e = &g->base;
+    Entity *e = AS(Entity, g);
     i32 r = e->w / 2;
     i32 left = (i32)g->life_ms - (i32)e->age;
     if (left < 1200) r = r * (left > 0 ? left : 0) / 1200;
@@ -371,7 +371,7 @@ static void spawn_spark(Game *g)
 {
     if (g->sparks.len >= MAX_SPARKS) return;
     Spark *s = NEW(Spark);
-    Entity *e = &s->base;
+    Entity *e = AS(Entity, s);
     e->w = e->h = g->u * 4;
     for (int tries = 0; tries < 30; tries++)
     {
