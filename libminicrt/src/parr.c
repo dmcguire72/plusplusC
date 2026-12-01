@@ -242,3 +242,70 @@ parr_t parr_window_as_parr(const parr_window_t *window)
 
     return view;
 }
+
+dstr_t parr_cs_to_dstr(const parr_t *csArr)
+{
+    if (csArr == nullptr) return dstr_new("[]");
+
+    dstr_t out = dstr_new("[");
+
+    for (size_t i = 0; i < csArr->len; i++)
+    {
+        const char *item = (const char*)csArr->data[i];
+
+        dstr_append_char(&out, '"');
+        if (item)
+            dstr_append(&out, item);
+        dstr_append_char(&out, '"');
+
+        if (i + 1 < csArr->len)
+            dstr_append(&out, ", ");
+    }
+
+    dstr_append_char(&out, ']');
+    dstr_append_char(&out, '\n');
+    return out;
+}
+
+char *parr_cs_to_cstr(const parr_t *csArr) 
+{
+    if (csArr == nullptr) return strdup("[]\n");
+
+    dstr_t dstr = parr_cs_to_dstr(csArr);
+    char *cstr = strdup(dstr.data);
+    dstr_free(&dstr);
+    return cstr;
+}
+
+dstr_t parr_dstr_to_dstr(const parr_t *dsArr) 
+{
+    if (dsArr == nullptr) return dstr_new("[]");
+
+    dstr_t out = dstr_new("[");
+
+    for (size_t i = 0; i < dsArr->len; i++) 
+    {
+        const dstr_t *item = (const dstr_t*)dsArr->data[i];
+
+        dstr_append_char(&out, '"');
+        if (item && item->data)
+            dstr_append(&out, item->data);
+        dstr_append_char(&out, '"');
+
+        if (i + 1 < dsArr->len)
+            dstr_append(&out, ", ");
+    }
+
+    dstr_append_char(&out, ']');
+    dstr_append_char(&out, '\n');
+    return out;
+}
+
+char *parr_dstr_to_cstr(const parr_t *dsArr) {
+    if (dsArr == nullptr) return strdup("[]\n");
+
+    dstr_t dstr = parr_dstr_to_dstr(dsArr);
+    char *cstr = strdup(dstr.data);
+    dstr_free(&dstr);
+    return cstr;
+}
