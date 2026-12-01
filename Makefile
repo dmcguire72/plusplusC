@@ -55,7 +55,7 @@ include libminicrt/libminicrt.mk
 include libxxc/libxxc.mk
 
 TESTS = test leak_test leak_trace_test initfini_test stackframe_test
-DEMOS = app socket http
+DEMOS = app socket http cat echo echo-simple hello-world
 
 test_SRC      = test/test.ppc
 leak_test_SRC = test/leak.ppc
@@ -65,6 +65,10 @@ stackframe_test_SRC = test/stackframe.ppc
 app_SRC       = examples/app-demo.ppc
 socket_SRC    = examples/socket-demo.ppc
 http_SRC      = examples/http-demo.ppc
+cat_SRC       = examples/cat.ppc
+echo_SRC      = examples/echo.ppc
+echo-simple_SRC = examples/echo-simple.ppc
+hello-world_SRC = examples/hello-world.ppc
 
 PROGRAMS   = $(TESTS) $(DEMOS)
 EXEC_STAMP = $(BUILD)/.exec-config
