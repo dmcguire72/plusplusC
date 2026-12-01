@@ -344,6 +344,8 @@ typedef struct Game
     i32 test_ms;
     i32 last_scan, last_char;
     i32 kf[5];
+
+    bool drawFPS;
 } Game;
 
 static bool overlaps_player(Game *g, i32 x, i32 y, i32 w, i32 h, i32 margin)
@@ -479,30 +481,6 @@ static void draw_cell(Game *g, Display *d, i32 x0, i32 y0, const char *label, En
 
 static void draw_test(Game *g, Display *d)
 {
-    static bool fps_initialized = false;
-    static u64 fps_window_start = 0;
-    static u32 fps_frames = 0;
-    static u32 fps = 0;
-
-    u64 fps_now = clock_monotonic_ms();
-
-    if (!fps_initialized || fps_now - fps_window_start > 1000)
-    {
-        fps_initialized = true;
-        fps_window_start = fps_now;
-        fps_frames = 0;
-    }
-
-    fps_frames++;
-
-    u64 fps_elapsed = fps_now - fps_window_start;
-    if (fps_elapsed >= 500)
-    {
-        fps = (u32)(((u64)fps_frames * 1000) / fps_elapsed);
-        fps_frames = 0;
-        fps_window_start = fps_now;
-    }
-
     i32 u = g->u, W = g->W, H = g->H, cw = g->cw, ch = g->ch, gap = u * 2;
     i32 lts = label_ts(g);
     i32 tsT = imin(u, 6) < 2 ? 2 : imin(u, 6);
@@ -514,18 +492,7 @@ static void draw_test(Game *g, Display *d)
 
     i32 y = g->top + u * 2;
 
-    draw_text_centered(d, W / 2, y, tsT, "SPRITE TEST", gold);
-
-    char fps_line[16];
-    char *fp = app(fps_line, "FPS ");
-    app_u32(fp, fps);
-
-    draw_text(d,
-        W - u * 2 - text_width(fps_line, lts),
-        y,
-        lts,
-        fps_line,
-        gold);
+    draw_text_centered(d, W / 2, y, tsT, "TEST MODE", gold);
 
     y += 5 * tsT + u * 2;
 
@@ -743,6 +710,13 @@ static bool handle_input(Game *g)
 
         if (scan == 0x17 || ch == 'q') return false;
 
+        if (ch == 'f')
+        {
+            if (g->drawFPS == true) g->drawFPS = false;
+            else if (g->drawFPS == false) g->drawFPS = true;
+            continue;
+        }
+
         if (g->state == ST_TEST)
         {
             if (ch == '\r' || ch == '\n') g->state = ST_TITLE;
@@ -833,8 +807,35 @@ static void step(Game *g, i32 dt)
 
 static void render(Game *g, Display *d, const Display *bg)
 {
+
     display_copy(d, bg);
     i32 u = g->u, W = g->W;
+
+    static bool fps_initialized = false;
+    static u64 fps_window_start = 0;
+    static u32 fps_frames = 0;
+    static u32 fps = 0;
+
+    u64 fps_now = clock_monotonic_ms();
+
+    if (!fps_initialized || fps_now - fps_window_start > 1000)
+    {
+        fps_initialized = true;
+        fps_window_start = fps_now;
+        fps_frames = 0;
+    }
+
+    fps_frames++;
+
+    u64 fps_elapsed = fps_now - fps_window_start;
+    if (fps_elapsed >= 500)
+    {
+        fps = (u32)(((u64)fps_frames * 1000) / fps_elapsed);
+        fps_frames = 0;
+        fps_window_start = fps_now;
+    }
+
+    u32 gold = palette_color(d, PAL_GOLD);
 
     if (g->state == ST_TEST)
         draw_test(g, d);
@@ -856,7 +857,7 @@ static void render(Game *g, Display *d, const Display *bg)
     }
 
     u32 hudbg = palette_color(d, PAL_DARK), white = palette_color(d, PAL_TEXT);
-    u32 dim = palette_color(d, PAL_DIM), gold = palette_color(d, PAL_GOLD);
+    u32 dim = palette_color(d, PAL_DIM);
     CALL(d, fill_rect, 0, 0, W, g->top, hudbg);
     u32 rule = palette_color(d, PAL_RULE), icon = palette_color(d, PAL_PLAYER_EDGE);
     CALL(d, fill_rect, 0, g->top - 2, W, 2, rule);
@@ -884,6 +885,22 @@ static void render(Game *g, Display *d, const Display *bg)
     {
         draw_text_centered(d, cx, cy - big * 10, big * 2, "GAME OVER", palette_color(d, PAL_GAME_OVER));
         draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, "R RESTART  Q QUIT", white);
+    }
+
+    if (g->drawFPS) {
+        i32 lts = label_ts(g);
+        i32 y = g->top + u * 2;
+
+        char fps_line[16];
+        char *fp = app(fps_line, "FPS ");
+        app_u32(fp, fps);
+
+        draw_text(d,
+            W - u * 2 - text_width(fps_line, lts),
+            y,
+            lts,
+            fps_line,
+            gold);
     }
 }
 
@@ -972,6 +989,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     g.state = ST_TITLE;
     g.sparks = parr_new(nullptr, 0);
     g.player = NEW(Player);
+    g.drawFPS = false;
     for (int i = 0; i < GEM_SLOTS; i++) g.gems[i] = NEW(Gem);
     new_game(&g);
     test_init(&g);
