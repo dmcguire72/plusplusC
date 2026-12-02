@@ -137,7 +137,8 @@ static void vsync_wait(Win32Platform *w)
 
 IMPLEMENT(Win32Platform, bool, init, (void *self))
 {
-    Win32Platform *w = self;
+    Win32Platform *this = self;
+    Platform *base = AS(Platform, this);
 
     SetProcessDPIAware();
 
@@ -163,104 +164,104 @@ IMPLEMENT(Win32Platform, bool, init, (void *self))
     wc.cbSize = sizeof wc;
     wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = win_proc;
-    wc.hInstance = w->instance;
+    wc.hInstance = this->instance;
     wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
-    wc.hIcon = (HICON)LoadImageA(w->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
-    wc.hIconSm = (HICON)LoadImageA(w->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 16, 16, 0);
+    wc.hIcon = (HICON)LoadImageA(this->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
+    wc.hIconSm = (HICON)LoadImageA(this->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 16, 16, 0);
     wc.lpszClassName = "GemRushWindow";
-    if (!RegisterClassExA(&wc)) { fatal("RegisterClassEx failed", w); return false; }
+    if (!RegisterClassExA(&wc)) { fatal("RegisterClassEx failed", this); return false; }
 
-    w->hwnd = CreateWindowExA(0, wc.lpszClassName, GR_WINDOW_TITLE, style,
+    this->hwnd = CreateWindowExA(0, wc.lpszClassName, GR_WINDOW_TITLE, style,
         work.left + ((work.right - work.left) - (W + chrome_w)) / 2,
         work.top + ((work.bottom - work.top) - (H + chrome_h)) / 2,
-        W + chrome_w, H + chrome_h, nullptr, nullptr, w->instance, nullptr);
-    if (!w->hwnd) { fatal("CreateWindowEx failed", w); return false; }
+        W + chrome_w, H + chrome_h, nullptr, nullptr, this->instance, nullptr);
+    if (!this->hwnd) { fatal("CreateWindowEx failed", this); return false; }
 
-    w->back = NEW(Display);
-    w->bg = NEW(Display);
-    HDC wdc = GetDC(w->hwnd);
-    bool ok = w->back && w->bg && display_init(w->back, wdc, W, H) && display_init(w->bg, wdc, W, H);
-    ReleaseDC(w->hwnd, wdc);
+    this->back = NEW(Display);
+    this->bg = NEW(Display);
+    HDC wdc = GetDC(this->hwnd);
+    bool ok = this->back && this->bg && display_init(this->back, wdc, W, H) && display_init(this->bg, wdc, W, H);
+    ReleaseDC(this->hwnd, wdc);
     if (!ok)
     {
-        fatal("could not create GDI back buffers", w);
-        Win32Platform__close(w);
+        fatal("could not create GDI back buffers", this);
+        CALL(base, close);
         return false;
     }
 
-    w->base.width = W;
-    w->base.height = H;
-    g_self = w;
+    base->width = W;
+    base->height = H;
+    g_self = this;
 
     timeBeginPeriod(1);
-    w->period_set = true;
-    vsync_setup(w);
+    this->period_set = true;
+    vsync_setup(this);
     return true;
 }
 
 IMPLEMENT(Win32Platform, void, close, (void *self))
 {
-    Win32Platform *w = self;
+    Win32Platform *this = self;
 
-    if (w->period_set) { timeEndPeriod(1); w->period_set = false; }
-    if (g_self == w) g_self = nullptr;
-    if (w->back) { REMOVE(w->back); w->back = nullptr; }
-    if (w->bg)   { REMOVE(w->bg);   w->bg = nullptr; }
-    if (w->hwnd)
+    if (this->period_set) { timeEndPeriod(1); this->period_set = false; }
+    if (g_self == this) g_self = nullptr;
+    if (this->back) { REMOVE(this->back); this->back = nullptr; }
+    if (this->bg)   { REMOVE(this->bg);   this->bg = nullptr; }
+    if (this->hwnd)
     {
-        if (IsWindow(w->hwnd)) DestroyWindow(w->hwnd);
-        w->hwnd = nullptr;
+        if (IsWindow(this->hwnd)) DestroyWindow(this->hwnd);
+        this->hwnd = nullptr;
     }
 }
 
 IMPLEMENT(Win32Platform, u32, color, (void *self, u8 r, u8 g, u8 b))
 {
-    Win32Platform *w = self;
-    return CALL(w->back, color, r, g, b);
+    Win32Platform *this = self;
+    return CALL(this->back, color, r, g, b);
 }
 
 IMPLEMENT(Win32Platform, void, fill_rect, (void *self, i32 x, i32 y, i32 rw, i32 rh, u32 c))
 {
-    Win32Platform *w = self;
-    CALL(w->back, fill_rect, x, y, rw, rh, c);
+    Win32Platform *this = self;
+    CALL(this->back, fill_rect, x, y, rw, rh, c);
 }
 
 IMPLEMENT(Win32Platform, void, save_background, (void *self))
 {
-    Win32Platform *w = self;
-    display_copy(w->bg, w->back);
+    Win32Platform *this = self;
+    display_copy(this->bg, this->back);
 }
 
 IMPLEMENT(Win32Platform, void, load_background, (void *self))
 {
-    Win32Platform *w = self;
-    display_copy(w->back, w->bg);
+    Win32Platform *this = self;
+    display_copy(this->back, this->bg);
 }
 
 IMPLEMENT(Win32Platform, void, present, (void *self))
 {
-    Win32Platform *w = self;
+    Win32Platform *this = self;
 
-    if (!w->shown)
+    if (!this->shown)
     {
-        ShowWindow(w->hwnd, w->cmd_show);
-        UpdateWindow(w->hwnd);
-        w->shown = true;
+        ShowWindow(this->hwnd, this->cmd_show);
+        UpdateWindow(this->hwnd);
+        this->shown = true;
     }
 
-    HDC wdc = GetDC(w->hwnd);
-    display_present(w->back, wdc);
-    ReleaseDC(w->hwnd, wdc);
+    HDC wdc = GetDC(this->hwnd);
+    display_present(this->back, wdc);
+    ReleaseDC(this->hwnd, wdc);
 
-    vsync_wait(w);
+    vsync_wait(this);
 }
 
 IMPLEMENT(Win32Platform, int, poll_key, (void *self))
 {
-    Win32Platform *w = self;
-    if (w->kq_tail == w->kq_head) return GR_KEY_NONE;
-    int k = w->keyq[w->kq_tail];
-    w->kq_tail = (w->kq_tail + 1) % W32P_KEYQ_SIZE;
+    Win32Platform *this = self;
+    if (this->kq_tail == this->kq_head) return GR_KEY_NONE;
+    int k = this->keyq[this->kq_tail];
+    this->kq_tail = (this->kq_tail + 1) % W32P_KEYQ_SIZE;
     return k;
 }
 
@@ -272,22 +273,22 @@ IMPLEMENT(Win32Platform, void, sleep_ms, (void *self, u32 ms))
 
 IMPLEMENT(Win32Platform, bool, pump, (void *self))
 {
-    Win32Platform *w = self;
+    Win32Platform *this = self;
     MSG m;
     while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE))
     {
-        if (m.message == WM_QUIT) { w->quit = true; continue; }
+        if (m.message == WM_QUIT) { this->quit = true; continue; }
         TranslateMessage(&m);
         DispatchMessageA(&m);
     }
-    return !w->quit;
+    return !this->quit;
 }
 
 IMPLEMENT(Win32Platform, bool, focus_lost, (void *self))
 {
-    Win32Platform *w = self;
-    bool lost = w->lost_focus;
-    w->lost_focus = false;
+    Win32Platform *this = self;
+    bool lost = this->lost_focus;
+    this->lost_focus = false;
     return lost;
 }
 
@@ -320,6 +321,7 @@ CONSTRUCTOR(Win32Platform)
 
 DECONSTRUCTOR(Win32Platform)
 {
-    Win32Platform__close(self);
+    Platform *base = AS(Platform, self);
+    CALL(base, close);
     SUPER_DTOR(self, Platform);
 }

@@ -69,113 +69,115 @@ METHOD_PROTO(UefiPlatform, void, close, (void *self));
 
 IMPLEMENT(UefiPlatform, bool, init, (void *self))
 {
-    UefiPlatform *u = self;
+    UefiPlatform *this = self;
+    Platform *base = AS(Platform, this);
 
-    u->front = NEW(Display);
-    if (!u->front || !display_init(u->front))
+    this->front = NEW(Display);
+    if (!this->front || !display_init(this->front))
     {
 #ifdef _DEBUG
         fputs("no usable GOP framebuffer\n", SIOERR);
 #endif
-        UefiPlatform__close(u);
+        CALL(base, close);
         return false;
     }
 
-    i32 W = (i32)u->front->width, H = (i32)u->front->height;
-    u->bytes = (size_t)W * (size_t)H * sizeof(u32);
-    u->bg_pix = malloc(u->bytes);
-    u->back_pix = malloc(u->bytes);
-    u->shown_pix = malloc(u->bytes);
-    u->shown_valid = false;
-    u->back = NEW(Display);
-    if (!u->bg_pix || !u->back_pix || !u->back)
+    i32 W = (i32)this->front->width, H = (i32)this->front->height;
+    this->bytes = (size_t)W * (size_t)H * sizeof(u32);
+    this->bg_pix = malloc(this->bytes);
+    this->back_pix = malloc(this->bytes);
+    this->shown_pix = malloc(this->bytes);
+    this->shown_valid = false;
+    this->back = NEW(Display);
+    if (!this->bg_pix || !this->back_pix || !this->back)
     {
 #ifdef _DEBUG
         fputs("out of memory for back buffers\n", SIOERR);
 #endif
-        UefiPlatform__close(u);
+        CALL(base, close);
         return false;
     }
 
-    u->back->fb = (volatile u32 *)u->back_pix;
-    u->back->width = u->front->width;
-    u->back->height = u->front->height;
-    u->back->stride = u->front->width;
-    u->back->bgr = u->front->bgr;
+    this->back->fb = (volatile u32 *)this->back_pix;
+    this->back->width = this->front->width;
+    this->back->height = this->front->height;
+    this->back->stride = this->front->width;
+    this->back->bgr = this->front->bgr;
 
-    AS(Platform, u)->width = W;
-    AS(Platform, u)->height = H;
+    base->width = W;
+    base->height = H;
 
     EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
     con->ClearScreen(con);
     con->EnableCursor(con, false);
-    u->console_hidden = true;
+    this->console_hidden = true;
     return true;
 }
 
 IMPLEMENT(UefiPlatform, void, close, (void *self))
 {
-    UefiPlatform *u = self;
+    UefiPlatform *this = self;
 
-    if (u->console_hidden)
+    if (this->console_hidden)
     {
         EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
         con->EnableCursor(con, true);
         con->ClearScreen(con);
-        u->console_hidden = false;
+        this->console_hidden = false;
     }
-    if (u->back)  { REMOVE(u->back);  u->back = nullptr; }
-    if (u->front) { REMOVE(u->front); u->front = nullptr; }
-    free(u->bg_pix);   u->bg_pix = nullptr;
-    free(u->back_pix); u->back_pix = nullptr;
-    free(u->shown_pix); u->shown_pix = nullptr;
-    u->shown_valid = false;
+    if (this->back)  { REMOVE(this->back);  this->back = nullptr; }
+    if (this->front) { REMOVE(this->front); this->front = nullptr; }
+    free(this->bg_pix);   this->bg_pix = nullptr;
+    free(this->back_pix); this->back_pix = nullptr;
+    free(this->shown_pix); this->shown_pix = nullptr;
+    this->shown_valid = false;
 }
 
 IMPLEMENT(UefiPlatform, u32, color, (void *self, u8 r, u8 g, u8 b))
 {
-    UefiPlatform *u = self;
-    return CALL(u->back, color, r, g, b);
+    UefiPlatform *this = self;
+    return CALL(this->back, color, r, g, b);
 }
 
 IMPLEMENT(UefiPlatform, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
 {
-    UefiPlatform *u = self;
-    CALL(u->back, fill_rect, x, y, w, h, c);
+    UefiPlatform *this = self;
+    CALL(this->back, fill_rect, x, y, w, h, c);
 }
 
 IMPLEMENT(UefiPlatform, void, save_background, (void *self))
 {
-    UefiPlatform *u = self;
-    memcpy(u->bg_pix, u->back_pix, u->bytes);
+    UefiPlatform *this = self;
+    memcpy(this->bg_pix, this->back_pix, this->bytes);
 }
 
 IMPLEMENT(UefiPlatform, void, load_background, (void *self))
 {
-    UefiPlatform *u = self;
-    memcpy(u->back_pix, u->bg_pix, u->bytes);
+    UefiPlatform *this = self;
+    memcpy(this->back_pix, this->bg_pix, this->bytes);
 }
 
 IMPLEMENT(UefiPlatform, void, present, (void *self))
 {
-    UefiPlatform *u = self;
-    i32 W = AS(Platform, u)->width, H = AS(Platform, u)->height;
+    UefiPlatform *this = self;
+    Platform *base = AS(Platform, this);
+    i32 W = base->width, H = base->height;
 
-    if (u->shown_pix && u->shown_valid)
+    if (this->shown_pix && this->shown_valid)
     {
-        present_diff(u->front->fb, u->front->stride, u->back_pix, u->shown_pix, W, H);
+        present_diff(this->front->fb, this->front->stride, this->back_pix, this->shown_pix, W, H);
         present_flush();
         return;
     }
 
     for (i32 y = 0; y < H; y++)
-        present_fb_write(u->front->fb + (u64)y * u->front->stride,
-                         u->back_pix + (u64)y * W, (size_t)W);
+        present_fb_write(this->front->fb + (u64)y * this->front->stride,
+                         this->back_pix + (u64)y * W, (size_t)W);
 
-    if (u->shown_pix)
+    if (this->shown_pix)
     {
-        memcpy(u->shown_pix, u->back_pix, u->bytes);
-        u->shown_valid = true;
+        memcpy(this->shown_pix, this->back_pix, this->bytes);
+        this->shown_valid = true;
     }
     present_flush();
 }
@@ -205,16 +207,18 @@ IMPLEMENT(UefiPlatform, void, trace, (void *self, const char *msg))
 IMPLEMENT(UefiPlatform, void, finish, (void *self, bool reboot))
 {
     (void)self;
+    UefiPlatform *this = self;
+    Platform *base = AS(Platform, this);
 #ifndef _GEMRUSH_KIOSK
     if (!reboot)
     {
-        UefiPlatform__trace(self, "Shutting down...");
-        __uefi_st->RuntimeServices->ResetSystem(EfiResetShutdown, 0, 0, nullptr);
+        CALL(base, trace, "Shutting down...");
+        __uefi_poweroff(XXC_EFI_RESET_SHUTDOWN);
     }
     else
     {
-        UefiPlatform__trace(self, "Restarting...");
-        __uefi_st->RuntimeServices->ResetSystem(EfiResetWarm, 0, 0, nullptr);
+        CALL(base, trace, "Restarting...");
+        __uefi_poweroff(XXC_EFI_RESET_WARM);
     }
 #else
     (void)reboot;
@@ -261,6 +265,7 @@ CONSTRUCTOR(UefiPlatform)
 
 DECONSTRUCTOR(UefiPlatform)
 {
-    UefiPlatform__close(self);
+    Platform *base = AS(Platform, self);
+    CALL(base, close);
     SUPER_DTOR(self, Platform);
 }
