@@ -6,7 +6,7 @@
 #define GAME_CLIENT_H 720
 
 #if defined(FPS_30) && defined(FPS_60)
-    _Static_assert(0, "Cannot define FPS_60 when FPS_30 is already defined.");
+    XXC_STATIC_ASSERT(0, "Cannot define FPS_60 when FPS_30 is already defined.");
 #endif
 
 #if defined(FPS_30)

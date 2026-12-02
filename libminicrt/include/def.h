@@ -9,6 +9,8 @@
     #define XXC_RAWSYS 1
 #endif
 
+#define XXC_STATIC_ASSERT(cond, msg) _Static_assert((cond), msg)
+
 #if defined(__GNUC__) || defined(__clang__)
     #define XXC_LIKELY(x)    __builtin_expect(!!(x), 1)
     #define XXC_UNLIKELY(x)  __builtin_expect(!!(x), 0)

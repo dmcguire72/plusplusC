@@ -73,8 +73,8 @@ typedef struct xxc_arena {
     struct { char *base; size_t size; size_t reserve; } large_cache[XXC_LARGE_SLOTS];
 } xxc_arena;
 
-_Static_assert(sizeof(xxc_page) <= XXC_PAGE_HDR, "page header too large");
-_Static_assert(sizeof(xxc_large) <= XXC_LARGE_HDR, "large header too large");
+XXC_STATIC_ASSERT(sizeof(xxc_page) <= XXC_PAGE_HDR, "page header too large");
+XXC_STATIC_ASSERT(sizeof(xxc_large) <= XXC_LARGE_HDR, "large header too large");
 
 #if defined(_MSC_VER) && !defined(__clang__)
     #include <intrin.h>
@@ -333,7 +333,7 @@ static xxc_arena *arena_get(void)
     xxc_arena *a = (xxc_arena *)atomic_ptr_load_explicit(&g_arena_ptr, ATOMIC_ACQUIRE);
     if (XXC_LIKELY(a != nullptr)) return a;
 
-    _Static_assert(sizeof(xxc_arena) <= XXC_PAGE_SIZE, "arena must fit in one mapping");
+    XXC_STATIC_ASSERT(sizeof(xxc_arena) <= XXC_PAGE_SIZE, "arena must fit in one mapping");
     xxc_arena *fresh = (xxc_arena *)os_map(XXC_PAGE_SIZE);
     if (fresh == nullptr) return nullptr;
 
