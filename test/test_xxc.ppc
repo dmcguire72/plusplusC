@@ -618,6 +618,62 @@ static bool test_getcwd(void)
     return true;
 }
 
+static bool test_chdir(void)
+{
+    char *orig = getcwd(nullptr, 0);
+    ASSERT(orig != nullptr);
+
+    ASSERT(chdir(nullptr) == -1);
+    ASSERT(chdir("") == -1);
+    ASSERT(chdir("/nonexistent/dir/for/chdir") == -1);
+
+    char *still = getcwd(nullptr, 0);
+    ASSERT(still != nullptr);
+    ASSERT_STR_EQ(still, orig);
+    free(still);
+
+    ASSERT(chdir("/") == 0);
+    char *root = getcwd(nullptr, 0);
+    ASSERT(root != nullptr);
+    ASSERT(root[0] == '/' && root[1] == '\0');
+    free(root);
+
+    ASSERT(chdir("/tmp") == 0);
+    char *tmp = getcwd(nullptr, 0);
+    ASSERT(tmp != nullptr);
+
+    ASSERT(chdir("..") == 0);
+    dstr_t par = cwd_parent(tmp);
+    char *up = getcwd(nullptr, 0);
+    ASSERT(up != nullptr);
+    ASSERT_STR_EQ(up, par.data);
+    dstr_free(&par);
+    free(up);
+    free(tmp);
+
+    ASSERT(chdir("/tmp") == 0);
+    FSPath *p = fspath_of("chdir_probe.txt");
+    ASSERT(CALL(p, touch));
+    ASSERT(chdir("/") == 0);
+    ASSERT(chdir("tmp") == 0);
+    ASSERT(CALL(p, remove));
+    REMOVE(p);
+
+    FSPath *f = fspath_of("/tmp/chdir_notdir.txt");
+    ASSERT(CALL(f, touch));
+    ASSERT(chdir("/tmp/chdir_notdir.txt") == -1);
+    ASSERT(CALL(f, remove));
+    REMOVE(f);
+
+    ASSERT(chdir(orig) == 0);
+    char *back = getcwd(nullptr, 0);
+    ASSERT(back != nullptr);
+    ASSERT_STR_EQ(back, orig);
+    free(back);
+    free(orig);
+    return true;
+}
+
 static bool test_fspath_dot_normalization(void)
 {
     char *cwd = getcwd(nullptr, 0);
@@ -1097,6 +1153,7 @@ static void run_xxc_tests(void)
 #if defined(__linux__) || defined(__FreeBSD__)
     RUN_TEST(test_fspath_absolute);
     RUN_TEST(test_getcwd);
+    RUN_TEST(test_chdir);
     RUN_TEST(test_fspath_dot_normalization);
     RUN_TEST(test_fspath_touch_remove);
 #endif

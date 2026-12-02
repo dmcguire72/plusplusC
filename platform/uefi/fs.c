@@ -4,6 +4,7 @@
 
 #include "../sys_uefi.h"
 #include <mem.h>
+#include <str.h>
 
 static EFI_FILE_PROTOCOL *g_root;
 
@@ -23,6 +24,51 @@ static EFI_FILE_PROTOCOL *root(void)
 }
 
 #define PATH_MAX_ 512
+
+static char g_cwd[PATH_MAX_] = "/";
+
+static bool resolve(const char *path, char *out)
+{
+    char tmp[PATH_MAX_ * 2];
+    size_t n = 0;
+
+    if (path[0] != '/' && path[0] != '\\')
+    {
+        n = strlen(g_cwd);
+        memcpy(tmp, g_cwd, n);
+        tmp[n++] = '/';
+    }
+
+    size_t plen = strlen(path);
+    if (n + plen >= sizeof(tmp)) return false;
+    memcpy(tmp + n, path, plen + 1);
+
+    size_t o = 0;
+    for (const char *p = tmp; *p;)
+    {
+        while (*p == '/' || *p == '\\') p++;
+        const char *s = p;
+        while (*p && *p != '/' && *p != '\\') p++;
+        size_t len = (size_t)(p - s);
+
+        if (len == 0 || (len == 1 && s[0] == '.')) continue;
+        if (len == 2 && s[0] == '.' && s[1] == '.')
+        {
+            while (o > 0 && out[o - 1] != '/') o--;
+            if (o > 0) o--;
+            continue;
+        }
+        if (o + 1 + len >= PATH_MAX_) return false;
+        out[o++] = '/';
+        memcpy(out + o, s, len);
+        o += len;
+    }
+
+    if (o == 0) out[o++] = '/';
+    out[o] = '\0';
+    return true;
+}
+
 static bool to_ucs2(const char *path, CHAR16 *out)
 {
     size_t i = 0;
@@ -38,8 +84,9 @@ static bool to_ucs2(const char *path, CHAR16 *out)
 static EFI_FILE_PROTOCOL *open_raw(const char *path, UINT64 mode)
 {
     CHAR16 wpath[PATH_MAX_];
+    char abs[PATH_MAX_];
     EFI_FILE_PROTOCOL *r = root(), *f = nullptr;
-    if (r == nullptr || !to_ucs2(path, wpath)) return nullptr;
+    if (r == nullptr || path[0] == '\0' || !resolve(path, abs) || !to_ucs2(abs, wpath)) return nullptr;
     if (r->Open(r, &f, wpath, mode, 0) != EFI_SUCCESS) return nullptr;
     return f;
 }
@@ -137,4 +184,40 @@ bool __uefi_touch(const char *path)
     if (f == nullptr) return false;
     f->Close(f);
     return true;
+}
+
+static bool is_directory(EFI_FILE_PROTOCOL *f)
+{
+    EFI_GUID g = EFI_FILE_INFO_GUID;
+    UINT64 buf[(sizeof(EFI_FILE_INFO) + PATH_MAX_ * sizeof(CHAR16)) / sizeof(UINT64) + 1];
+    UINTN len = sizeof(buf);
+
+    if (f->GetInfo(f, &g, &len, buf) != EFI_SUCCESS) return false;
+    return (((EFI_FILE_INFO *)buf)->Attribute & EFI_FILE_DIRECTORY) != 0;
+}
+
+bool __uefi_chdir(const char *path)
+{
+    char abs[PATH_MAX_];
+    if (path == nullptr || path[0] == '\0' || root() == nullptr || !resolve(path, abs)) return false;
+
+    if (abs[1] != '\0')
+    {
+        EFI_FILE_PROTOCOL *f = open_raw(abs, EFI_FILE_MODE_READ);
+        if (f == nullptr) return false;
+        bool dir = is_directory(f);
+        f->Close(f);
+        if (!dir) return false;
+    }
+
+    memcpy(g_cwd, abs, strlen(abs) + 1);
+    return true;
+}
+
+size_t __uefi_getcwd(char *buf, size_t size)
+{
+    size_t n = strlen(g_cwd) + 1;
+    if (size < n) return 0;
+    memcpy(buf, g_cwd, n);
+    return n;
 }

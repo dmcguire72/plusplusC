@@ -75,6 +75,7 @@ long syscall(long number, ...);
 
 long sys_unlink(const char *path);
 long sys_getcwd(char *buf, size_t size);
+long sys_chdir(const char *path);
 long sys_write(int fd, const void *buf, size_t count);
 long sys_read(int fd, void *buf, size_t count);
 int sys_close(int fd);

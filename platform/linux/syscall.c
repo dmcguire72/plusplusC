@@ -32,6 +32,11 @@ long sys_getcwd(char *buf, size_t size)
     return syscall(__NR_getcwd, (long)buf, (long)size);
 }
 
+long sys_chdir(const char *path)
+{
+    return syscall(__NR_chdir, (long)path);
+}
+
 long sys_lseek(int fd, long offset, int whence)
 {
     return syscall(__NR_lseek, (long)fd, offset, (long)whence);

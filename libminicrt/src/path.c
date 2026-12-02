@@ -22,10 +22,7 @@
 static long cwd_raw(char *buf, size_t size)
 {
 #if defined(__UEFI__)
-    if (size < 2) return 0;
-    buf[0] = '/';
-    buf[1] = '\0';
-    return 2;
+    return (long)__uefi_getcwd(buf, size);
 #elif defined(_WIN32)
     DWORD n = GetCurrentDirectoryA((DWORD)size, buf);
     if (n == 0) return -1;
@@ -39,6 +36,21 @@ static long cwd_raw(char *buf, size_t size)
     return r;
 #else
     (void)buf; (void)size;
+    return -1;
+#endif
+}
+
+int chdir(const char *path)
+{
+    if (path == nullptr || path[0] == '\0') return -1;
+
+#if defined(__UEFI__)
+    return __uefi_chdir(path) ? 0 : -1;
+#elif defined(_WIN32)
+    return SetCurrentDirectoryA(path) ? 0 : -1;
+#elif defined(XXC_RAWSYS)
+    return sys_chdir(path) < 0 ? -1 : 0;
+#else
     return -1;
 #endif
 }

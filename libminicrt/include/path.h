@@ -10,6 +10,8 @@
 
 char *getcwd(char *buf, size_t size);
 
+int chdir(const char *path);
+
 bool path_getcwd(dstr_t *out);
 
 #endif /* PATH_H */

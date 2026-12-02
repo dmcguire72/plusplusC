@@ -658,11 +658,9 @@ On Windows, an access violation while tracing is also described before the proce
 An address like `0xDDDD...` is a pointer read out of freed memory, `0xCDCD...` out of
 memory that was never initialised:
 
-```
-xxc-leak: access violation reading address 0xdddddddddddddddd on thread 4120
-xxc-leak:   faulting instruction at 0x7ff6... (xxc.dll+0x1a2b)
-xxc-leak:   the address looks like a pointer read out of freed memory (use after free)
-```
+    xxc-leak: access violation reading address 0xdddddddddddddddd on thread 4120
+    xxc-leak:   faulting instruction at 0x7ff6... (xxc.dll+0x1a2b)
+    xxc-leak:   the address looks like a pointer read out of freed memory (use after free)
 
 Runtime options, in the `XXC_LEAK` environment variable (comma separated):
 

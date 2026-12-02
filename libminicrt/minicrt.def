@@ -145,6 +145,7 @@ EXPORTS
     env_list
     env_set
     env_unset
+    chdir
     getcwd
     path_getcwd
 

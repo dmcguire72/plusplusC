@@ -29,6 +29,8 @@ i64    __uefi_ftell(void *h);
 void   __uefi_fclose(void *h);
 bool   __uefi_remove(const char *path);
 bool   __uefi_touch(const char *path);
+bool   __uefi_chdir(const char *path);
+size_t __uefi_getcwd(char *buf, size_t size);   /* bytes including NUL, 0 if too small */
 
 void   __uefi_clock_init(void);
 void   __uefi_stall_us(u64 us);

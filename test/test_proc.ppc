@@ -11,6 +11,7 @@
 #include <sig.h>
 #include <thread.h>
 #include <proc.h>
+#include <path.h>
 #include <class.pph>
 #include <stream.pph>
 #include <runnable.pph>
@@ -306,6 +307,52 @@ static bool test_proc_spawn_exec_and_redirect(void)
     d.stdout_fd = 1;
     ASSERT(proc_spawn(&d, &pid) == 0);
     ASSERT(proc_wait(pid, &st, 0) == pid && st.exited);
+    return true;
+}
+
+static bool test_proc_spawn_inherits_cwd(void)
+{
+    char *orig = getcwd(nullptr, 0);
+    ASSERT(orig != nullptr);
+    ASSERT(chdir("/tmp") == 0);
+
+    char *want = getcwd(nullptr, 0);
+    ASSERT(want != nullptr);
+
+    proc_fd_t p[2];
+    ASSERT(proc_pipe(p, PROC_PIPE_CLOEXEC) == 0);
+
+    char *argv[] = { (char *)"sh", (char *)"-c", (char *)"pwd -P", nullptr };
+    proc_spawn_t s = PROC_SPAWN_INIT;
+    s.path      = "/bin/sh";
+    s.argv      = argv;
+    s.stdout_fd = p[1];
+
+    proc_pid_t pid = 0;
+    ASSERT(proc_spawn(&s, &pid) == 0 && pid > 0);
+    proc_close(p[1]);
+
+    char buf[4096];
+    size_t got = 0;
+    for (;;)
+    {
+        i64 n = proc_read(p[0], buf + got, sizeof(buf) - 1 - got);
+        if (n <= 0) break;
+        got += (size_t)n;
+    }
+    buf[got] = '\0';
+    proc_close(p[0]);
+
+    proc_status_t st;
+    ASSERT(proc_wait(pid, &st, 0) == pid);
+    ASSERT(st.exited && st.exit_code == 0);
+
+    while (got > 0 && buf[got - 1] == '\n') buf[--got] = '\0';
+    ASSERT_STR_EQ(buf, want);
+
+    ASSERT(chdir(orig) == 0);
+    free(want);
+    free(orig);
     return true;
 }
 
@@ -1037,6 +1084,7 @@ static void run_proc_tests(void)
     RUN_TEST(test_proc_wait_nohang_and_kill);
     RUN_TEST(test_proc_spawn_validation);
     RUN_TEST(test_proc_spawn_exec_and_redirect);
+    RUN_TEST(test_proc_spawn_inherits_cwd);
     RUN_TEST(test_proc_spawn_failures);
     RUN_TEST(test_proc_spawn_search_path);
 #endif
