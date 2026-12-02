@@ -9,7 +9,6 @@
 #if defined(_MSC_VER) && !defined(__clang__)
 #pragma function(strlen)
 #pragma function(strcmp)
-#pragma function(strdup)
 #endif
 
 size_t strlen(const char *s)
