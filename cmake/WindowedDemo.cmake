@@ -32,7 +32,10 @@ function(xxc_add_windowed_demo name)
 
     set(_srcs)
     foreach(_s IN LISTS ARGN)
-        set_source_files_properties("${PROJECT_SOURCE_DIR}/${_s}" PROPERTIES LANGUAGE C)
+        get_filename_component(_ext "${_s}" EXT)
+        if (NOT _ext STREQUAL ".rc")
+            set_source_files_properties("${PROJECT_SOURCE_DIR}/${_s}" PROPERTIES LANGUAGE C)
+        endif()
         list(APPEND _srcs "${PROJECT_SOURCE_DIR}/${_s}")
     endforeach()
 

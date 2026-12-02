@@ -64,7 +64,7 @@ fi
 xorriso -as mkisofs \
     -R \
     -J \
-    -V "CC_RUNTIME" \
+    -V "LIBXXC_UEFI_MEDIA" \
     -o "$IMG" \
     -eltorito-alt-boot \
     -e boot/efiboot.img \

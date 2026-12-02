@@ -153,7 +153,7 @@ static inline LPSTR GetWinMainCmdLineA(void)
     LPSTR p = GetCommandLineA();
     BOOL inQuotes = FALSE;
 
-    if (p == NULL)
+    if (p == nullptr)
         return empty;
 
     while (*p != '\0')

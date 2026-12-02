@@ -14,6 +14,10 @@ if (NOT (WIN32 OR LINUX OR XXC_FREEBSD))
     message(FATAL_ERROR "++C only supports Linux, FreeBSD and Windows targets (got: ${CMAKE_SYSTEM_NAME})")
 endif()
 
+if(WIN32)
+    enable_language(RC)
+endif()
+
 if (CMAKE_C_COMPILER_ID STREQUAL "MSVC")
     string(TOLOWER "${CMAKE_C_COMPILER_ARCHITECTURE_ID};${CMAKE_GENERATOR_PLATFORM};${CMAKE_SYSTEM_PROCESSOR}" _xxc_arch_probe)
     if (_xxc_arch_probe MATCHES "arm64")
@@ -203,7 +207,7 @@ if (XXC_BUILD_DEMO)
 
     if (WIN32)
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WindowedDemo.cmake")
-        xxc_add_windowed_demo(gemrush examples/win32-game.ppc examples/win32/display.ppc)
+        xxc_add_windowed_demo(gemrush examples/win32-game.ppc examples/win32/display.ppc examples/gem_rush.rc)
     endif()
 
     xxc_add_demo(app            examples/app-demo.ppc)

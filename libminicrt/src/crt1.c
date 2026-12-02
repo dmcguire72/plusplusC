@@ -22,7 +22,7 @@ extern void xxc_io_init(void);
 #ifdef XXC_WIN32_WINDOWED
 extern int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);
 
-XXC_NORETURN void pluspluscBoot(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+XXC_NORETURN void pluspluscBootWin32Windowed(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
     sio_init(STD_OUTPUT_HANDLE, STD_ERROR_HANDLE);
 

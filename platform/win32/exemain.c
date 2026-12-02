@@ -29,17 +29,17 @@ extern void __xxc_ssp_init(void);
 volatile int _fltused = 0;
 
 #ifdef XXC_WIN32_WINDOWED
-extern void pluspluscBoot(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);
+extern void pluspluscBootWin32Windowed(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);
 
 XXC_NORETURN void WinMainCRTStartup(void)
 {
     __xxc_ssp_init();
 
-    HINSTANCE hInstance = GetModuleHandleA(NULL);
+    HINSTANCE hInstance = GetModuleHandleA(nullptr);
 
-    pluspluscBoot(
+    pluspluscBootWin32Windowed(
         hInstance,
-        NULL,
+        nullptr,
         GetWinMainCmdLineA(),
         GetWinMainShowCmd()
     );

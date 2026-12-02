@@ -514,8 +514,8 @@ static void draw_test(Game *g, Display *d)
 
     static const char *labels[6] =
     {
-        "PLAYER", "PLAYER HIT", "GEM",
-        "GEM FADE", "SPARK", "SPARK BOUNCE"
+        "PLAYER", "PLAYER FX", "GEM",
+        "GEM FX", "SPARK", "SPARK FX"
     };
 
     Entity *ents[6] =
@@ -891,9 +891,9 @@ static void render(Game *g, Display *d, const Display *bg)
     i32 big = imin(u, 12) > 3 ? imin(u, 12) : 3, cx = W / 2, cy = (g->H + g->top) / 2;
     if (g->state == ST_TITLE)
     {
-        draw_text_centered(d, cx, cy - big * 8, big * 2, "GEM RUSH", gold);
-        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD FOR MOVEMENT", white);
-        draw_text_centered(d, cx, cy + big * 6, big / 2 > 1 ? big / 2 : 2, "SPACE BRAKE  P PAUSE  Q QUIT", dim);
+        draw_text_centered(d, cx, cy - big * 10, big * 2, "GEM RUSH", gold);
+        draw_text_centered(d, cx, cy + big * 4, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD FOR MOVEMENT", white);
+        draw_text_centered(d, cx, cy + big * 8, big / 2 > 1 ? big / 2 : 2, "SPACE BRAKE  P PAUSE  Q QUIT", dim);
     }
     else if (g->state == ST_PAUSE)
         draw_text_centered(d, cx, cy - big * 2, big, "PAUSED", white);
@@ -968,6 +968,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     if (W > max_w) { H = H * max_w / W; W = max_w; }
     if (H > max_h) { W = W * max_h / H; H = max_h; }
 
+    
     WNDCLASSEXA wc = { 0 };
     wc.cbSize = sizeof wc;
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -975,6 +976,21 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     wc.hInstance = hInstance;
     wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
     wc.lpszClassName = "GemRushWindow";
+        wc.hIcon = (HICON)LoadImageA(
+        hInstance,
+        MAKEINTRESOURCEA(101),
+        IMAGE_ICON,
+        0, 0,
+        LR_DEFAULTSIZE
+    );
+
+    wc.hIconSm = (HICON)LoadImageA(
+        hInstance,
+        MAKEINTRESOURCEA(101),
+        IMAGE_ICON,
+        16, 16,
+        0
+    );
     if (!RegisterClassExA(&wc)) { fatal("RegisterClassEx failed"); return 1; }
 
     HWND hwnd = CreateWindowExA(0, wc.lpszClassName, GR_WINDOW_TITLE, style,

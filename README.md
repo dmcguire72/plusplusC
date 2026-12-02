@@ -338,7 +338,7 @@ static void run_server(void)
     SocketStream *listener = tcp_listen(SOCK_INADDR_ANY, 8080, 5);
     if (!listener) return;
 
-    Stream *client = tcp_accept(listener, NULL);
+    Stream *client = tcp_accept(listener, nullptr);
     if (client) 
     {
         CALL(client, write, "Welcome!\n", 9);
@@ -395,7 +395,7 @@ void map_demo(void)
     const char *key;
     void *value;
     
-    while (CALL(m, iterate, &cursor, &key, NULL, &value)) 
+    while (CALL(m, iterate, &cursor, &key, nullptr, &value)) 
     {
         printf("%s -> %d\n", key, (int)(uintptr_t)value);
     }
@@ -594,7 +594,7 @@ static void *waiter_thread(void *arg)
     printf("Ready state reached!\n");
     mutex_unlock(&mtx);
     
-    return NULL;
+    return nullptr;
 }
 
 void cond_demo(void)

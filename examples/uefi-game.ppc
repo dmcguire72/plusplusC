@@ -497,8 +497,8 @@ static void draw_test(Game *g, Display *d)
 
     static const char *labels[6] =
     {
-        "PLAYER", "PLAYER HIT", "GEM",
-        "GEM FADE", "SPARK", "SPARK BOUNCE"
+        "PLAYER", "PLAYER FX", "GEM",
+        "GEM FX", "SPARK", "SPARK FX"
     };
 
     Entity *ents[6] =
@@ -802,14 +802,14 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
     i32 big = imin(u, 12) > 3 ? imin(u, 12) : 3, cx = W / 2, cy = (g->H + g->top) / 2;
     if (g->state == ST_TITLE)
     {
-        draw_text_centered(d, cx, cy - big * 8, big * 2, "GEM RUSH", gold);
-        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD FOR MOVEMENT", white);
+        draw_text_centered(d, cx, cy - big * 10, big * 2, "GEM RUSH", gold);
+        draw_text_centered(d, cx, cy + big * 4, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD FOR MOVEMENT", white);
 #ifndef _DEBUG
 #define ST_TITLE_HELP_TEXT "SPACE BRAKE  P PAUSE"
 #else
 #define ST_TITLE_HELP_TEXT "SPACE BRAKE  P PAUSE  R RESTART  Q SHUTDOWN  ! REBOOT"
 #endif
-        draw_text_centered(d, cx, cy + big * 6, big / 2 > 1 ? big / 2 : 2, ST_TITLE_HELP_TEXT, dim);
+        draw_text_centered(d, cx, cy + big * 8, big / 2 > 1 ? big / 2 : 2, ST_TITLE_HELP_TEXT, dim);
     }
     else if (g->state == ST_PAUSE)
         draw_text_centered(d, cx, cy - big * 2, big, "PAUSED", white);
