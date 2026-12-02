@@ -9,7 +9,7 @@
 #define FP 8
 #define FRAME_MS (1000 / 30)
 #define MAX_SPARKS 12
-#define GEM_SLOTS 2
+#define GEM_SLOTS 3
 
 static i32 isqrt(i32 n)
 {
@@ -343,7 +343,8 @@ typedef struct Game
     i32 last_scan, last_char;
     i32 kf[5];
 
-    bool drawFPS;
+    bool drawFPS; // only used in debug builds for performance
+    bool reboot;
 } Game;
 
 static bool overlaps_player(Game *g, i32 x, i32 y, i32 w, i32 h, i32 margin)
@@ -490,7 +491,7 @@ static void draw_test(Game *g, Display *d)
 
     i32 y = g->top + u * 2;
 
-    draw_text_centered(d, W / 2, y, tsT, "TEST MODE", gold);
+    draw_text_centered(d, W / 2, y, tsT, "TESTING", gold);
 
     y += 5 * tsT + u * 2;
 
@@ -598,7 +599,7 @@ static void draw_test(Game *g, Display *d)
 
     if ((g->test_ms / 500) & 1)
         draw_text_centered(d, W / 2, H - 8 * lts, lts,
-            "ENTER TO CONTINUE   Q TO QUIT", gold);
+            "ENTER CONTINUE   Q SHUTDOWN   ! REBOOT", gold);
 }
 
 static void set_dir(Game *g, i32 dx, i32 dy)
@@ -620,29 +621,39 @@ static bool handle_input(Game *g)
         int kidx = (scan == 1 || ch == 'w') ? 0 : (scan == 2 || ch == 's') ? 1 :
                    (scan == 4 || ch == 'a') ? 2 : (scan == 3 || ch == 'd') ? 3 : ch == ' ' ? 4 : -1;
         if (kidx >= 0) g->kf[kidx] = 250;
+#ifndef _GEMRUSH_LOCKDOWN
+        if (scan == 0x17 || ch == '!') return false;
 
-        if (scan == 0x17 || ch == 'q') return false;
-
+        if (scan == 0x17 || ch == 'q') { 
+            g->reboot = false;
+            return false;
+        }
+#endif
+#ifdef _DEBUG
         if (ch == 'f')
         {
             if (g->drawFPS == true) g->drawFPS = false;
             else if (g->drawFPS == false) g->drawFPS = true;
             continue;
         }
-
+#endif
         if (g->state == ST_TEST)
         {
             if (ch == '\r') g->state = ST_TITLE;
-            puts("Exiting SPRITE TEST screen, continuing to title screen...");
+#ifdef _DEBUG
+            puts("Exiting TEST screen, continuing to title screen...");
+#endif
             continue;
         }
         if (ch == 't' && (g->state == ST_TITLE || g->state == ST_OVER))
         {
             g->test_ms = 0; g->state = ST_TEST;
-            puts("Entering SPRITE TEST screen, press ENTER to continue to the title screen.");
+#ifdef _DEBUG
+            puts("Entering TEST screen, press ENTER to continue to the title screen.");
+#endif
             continue;
         }
-        if (ch == 'r') { new_game(g); g->state = ST_TITLE; continue; }
+        if (ch == 'r' && g->state != ST_TITLE) { new_game(g); g->state = ST_TITLE; continue; }
 
         if (g->state == ST_OVER) continue;
         if (ch == 'p')
@@ -724,7 +735,7 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
 {
     memcpy(back_pix, bg_pix, bytes);
     i32 u = g->u, W = g->W;
-
+#ifdef _DEBUG
     static bool fps_initialized = false;
     static u64 fps_window_start = 0;
     static u32 fps_frames = 0;
@@ -748,6 +759,8 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
         fps_frames = 0;
         fps_window_start = fps_now;
     }
+
+#endif
 
     u32 gold = palette_color(d, PAL_GOLD);
 
@@ -790,17 +803,28 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
     if (g->state == ST_TITLE)
     {
         draw_text_centered(d, cx, cy - big * 8, big * 2, "GEM RUSH", gold);
-        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD TO MOVE", white);
-        draw_text_centered(d, cx, cy + big * 6, big / 2 > 1 ? big / 2 : 2, "SPACE BRAKE  P PAUSE  Q QUIT", dim);
+        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD FOR MOVEMENT", white);
+#ifndef _DEBUG
+#define ST_TITLE_HELP_TEXT "SPACE BRAKE  P PAUSE"
+#else
+#define ST_TITLE_HELP_TEXT "SPACE BRAKE  P PAUSE  R RESTART  Q SHUTDOWN  ! REBOOT"
+#endif
+        draw_text_centered(d, cx, cy + big * 6, big / 2 > 1 ? big / 2 : 2, ST_TITLE_HELP_TEXT, dim);
     }
     else if (g->state == ST_PAUSE)
         draw_text_centered(d, cx, cy - big * 2, big, "PAUSED", white);
     else if (g->state == ST_OVER)
     {
         draw_text_centered(d, cx, cy - big * 10, big * 2, "GAME OVER", palette_color(d, PAL_GAME_OVER));
-        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, "R RESTART  Q QUIT", white);
+#ifndef _DEBUG
+#define ST_OVER_HELP_TEXT "R RESTART"
+#else
+#define ST_OVER_HELP_TEXT "R RESTART  Q SHUTDOWN  ! REBOOT"
+#endif
+        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, ST_OVER_HELP_TEXT, white);
     }
 
+#ifdef _DEBUG
     if (g->drawFPS) {
         i32 lts = label_ts(g);
         i32 y = g->top + u * 2;
@@ -816,31 +840,37 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
             fps_line,
             gold);
     }
+#endif
+
 }
 
 int program(parr_t csArgs)
 {
     (void)csArgs;
     EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
-
+#ifdef _DEBUG
     puts("Starting GEM RUSH...");
-
+#endif
     SCOPED_NEW(Display, front);
     if (!display_init(front))
     {
+#ifdef _DEBUG
         fputs("no usable GOP framebuffer\n", SIOERR);
+#endif
         return 1;
     }
     i32 W = (i32)front->width, H = (i32)front->height;
     size_t bytes = (size_t)W * (size_t)H * sizeof(u32);
-
-    puts("Entering SPRITE TEST screen, press T to return here later, ENTER to continue to the title screen.");
-
+#ifdef _DEBUG
+    puts("Entering TEST screen, press T to return here later, ENTER to continue to the title screen.");
+#endif
     u32 *bg_pix   = malloc(bytes);
     u32 *back_pix = malloc(bytes);
     if (!bg_pix || !back_pix)
     {
+#ifdef _DEBUG
         fputs("out of memory for back buffers\n", SIOERR);
+#endif
         free(bg_pix); free(back_pix);
         return 1;
     }
@@ -859,6 +889,7 @@ int program(parr_t csArgs)
     g.sparks = parr_new(nullptr, 0);
     g.player = NEW(Player);
     g.drawFPS = false;
+    g.reboot = true;
     for (int i = 0; i < GEM_SLOTS; i++) g.gems[i] = NEW(Gem);
     new_game(&g);
     test_init(&g);
@@ -878,9 +909,10 @@ int program(parr_t csArgs)
 
     con->ClearScreen(con);
     con->EnableCursor(con, false);
-
     u64 last = clock_monotonic_ms();
+#ifdef _DEBUG
     u64 frames = 0, start = last;
+#endif
 
     while (handle_input(&g))
     {
@@ -888,30 +920,32 @@ int program(parr_t csArgs)
         i32 dt = (i32)(now - last);
         if (dt > 50) dt = 50;
         last = now;
-
         step(&g, dt);
         render(&g, back, bg_pix, back_pix, bytes);
 
         for (i32 y = 0; y < H; y++)
             memcpy((void *)(front->fb + (u64)y * front->stride),
                    back_pix + (u64)y * W, (size_t)W * sizeof(u32));
+#ifdef _DEBUG
         frames++;
+#endif
 
         u64 spent = clock_monotonic_ms() - now;
         if (spent < FRAME_MS) __uefi_stall_us((FRAME_MS - spent) * 1000);
     }
-
+#ifdef _DEBUG
     u64 elapsed = clock_monotonic_ms() - start;
+#endif
     if (g.score > g.best) g.best = g.score;
 
     con->EnableCursor(con, true);
     con->ClearScreen(con);
+#ifdef _DEBUG
     printf("GEM RUSH  best score %u  (%llu frames, %llu fps avg)\n", g.best,
            (unsigned long long)frames,
            (unsigned long long)(elapsed ? frames * 1000 / elapsed : 0));
-
     puts("Exiting GEM RUSH...");
-
+#endif
     clear_sparks(&g);
     parr_free(&g.sparks);
     REMOVE(g.player);
@@ -919,5 +953,18 @@ int program(parr_t csArgs)
     for (int i = 0; i < GEM_SLOTS; i++) REMOVE(g.gems[i]);
     free(bg_pix);
     free(back_pix);
+#ifndef _GEMRUSH_LOCKDOWN
+    if (!g.reboot) {
+#ifdef _DEBUG
+        puts("Shutting down...");
+#endif
+        __uefi_st->RuntimeServices->ResetSystem(EfiResetShutdown, 0, 0, nullptr);
+    } else {
+#ifdef _DEBUG
+        puts("Restarting...");
+#endif
+        __uefi_st->RuntimeServices->ResetSystem(EfiResetCold, 0, 0, nullptr);
+    }
+#endif
     return 0;
 }
