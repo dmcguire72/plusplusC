@@ -1,5 +1,6 @@
 #include "platform.pph"
 #include <thread.h>
+#include <def.h>
 
 #define GR_WINDOW_TITLE "Gem Rush"
 #define GAME_CLIENT_W 1280
@@ -21,9 +22,9 @@ METHOD_PROTO(Win32Platform, void, close, (void *self));
 
 static Win32Platform *g_self;
 
-static void fatal(const char *msg)
+static void fatal(const char *msg, Win32Platform *w)
 {
-    MessageBoxA(nullptr, msg, GR_WINDOW_TITLE, MB_OK | MB_ICONERROR);
+    MessageBoxA(w->hwnd, msg, GR_WINDOW_TITLE, MB_OK | MB_ICONERROR);
 }
 
 static void push_key(Win32Platform *w, int k)
@@ -115,13 +116,13 @@ IMPLEMENT(Win32Platform, bool, init, (void *self))
     wc.hIcon = (HICON)LoadImageA(w->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
     wc.hIconSm = (HICON)LoadImageA(w->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 16, 16, 0);
     wc.lpszClassName = "GemRushWindow";
-    if (!RegisterClassExA(&wc)) { fatal("RegisterClassEx failed"); return false; }
+    if (!RegisterClassExA(&wc)) { fatal("RegisterClassEx failed", w); return false; }
 
     w->hwnd = CreateWindowExA(0, wc.lpszClassName, GR_WINDOW_TITLE, style,
         work.left + ((work.right - work.left) - (W + chrome_w)) / 2,
         work.top + ((work.bottom - work.top) - (H + chrome_h)) / 2,
         W + chrome_w, H + chrome_h, nullptr, nullptr, w->instance, nullptr);
-    if (!w->hwnd) { fatal("CreateWindowEx failed"); return false; }
+    if (!w->hwnd) { fatal("CreateWindowEx failed", w); return false; }
 
     w->back = NEW(Display);
     w->bg = NEW(Display);
@@ -130,7 +131,7 @@ IMPLEMENT(Win32Platform, bool, init, (void *self))
     ReleaseDC(w->hwnd, wdc);
     if (!ok)
     {
-        fatal("could not create GDI back buffers");
+        fatal("could not create GDI back buffers", w);
         Win32Platform__close(w);
         return false;
     }
@@ -238,12 +239,13 @@ IMPLEMENT(Win32Platform, bool, focus_lost, (void *self))
 CONSTRUCTOR(Win32Platform)
 {
     SUPER_CTOR(self, Platform);
+    Platform *b = AS(Platform, self);
 
-    self->base.frame_ms = FRAME_MS;
-    self->base.max_sparks = 12;
-    self->base.fps_overlay = true;
-    self->base.exit_help = "Q EXIT";
-    self->base.exit_help_game = "Q QUIT";
+    b->boot_test = FRAME_MS;
+    b->max_sparks = 12;
+    b->fps_overlay = true;
+    b->exit_help = "Q EXIT";
+    b->exit_help_game = "Q QUIT";
 
     self->instance = nullptr;
     self->cmd_show = SW_SHOWNORMAL;

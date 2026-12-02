@@ -33,7 +33,8 @@ CLASS_INFO(Rect, Shape);
 IMPLEMENT(Rect, void, draw, (void *self, Display *d))
 {
     Rect *r = self;
-    CALL(d, fill_rect, r->base.x, r->base.y, r->w, r->h, r->base.color);
+    Shape *s = AS(Shape, self);
+    CALL(d, fill_rect, s->x, s->y, r->w, r->h, s->color);
 }
 
 CONSTRUCTOR(Rect)
@@ -64,10 +65,11 @@ static i32 isqrt(i32 n)
 IMPLEMENT(Circle, void, draw, (void *self, Display *d))
 {
     Circle *c = self;
+    Shape *s = AS(Shape, self);
     for (i32 dy = -c->r; dy <= c->r; dy++)
     {
         i32 dx = isqrt(c->r * c->r - dy * dy);
-        CALL(d, fill_rect, c->base.x - dx, c->base.y + dy, 2 * dx + 1, 1, c->base.color);
+        CALL(d, fill_rect, s->x - dx, s->y + dy, 2 * dx + 1, 1, s->color);
     }
 }
 
@@ -83,16 +85,18 @@ DECONSTRUCTOR(Circle) { SUPER_DTOR(self, Shape); }
 static Rect *make_rect(Display *d, i32 x, i32 y, i32 w, i32 h, u8 r, u8 g, u8 b)
 {
     Rect *s = NEW(Rect);
-    s->base.x = x; s->base.y = y; s->w = w; s->h = h;
-    s->base.color = CALL(d, color, r, g, b);
+    Shape *base = AS(Shape, s);
+    base->x = x; base->y = y; s->w = w; s->h = h;
+    base->color = CALL(d, color, r, g, b);
     return s;
 }
 
 static Circle *make_circle(Display *d, i32 x, i32 y, i32 r, u8 cr, u8 cg, u8 cb)
 {
     Circle *s = NEW(Circle);
-    s->base.x = x; s->base.y = y; s->r = r;
-    s->base.color = CALL(d, color, cr, cg, cb);
+    Shape *base = AS(Shape, s);
+    base->x = x; base->y = y; s->r = r;
+    base->color = CALL(d, color, cr, cg, cb);
     return s;
 }
 

@@ -40,8 +40,8 @@ IMPLEMENT(UefiPlatform, bool, init, (void *self))
     u->back->stride = u->front->width;
     u->back->bgr = u->front->bgr;
 
-    u->base.width = W;
-    u->base.height = H;
+    AS(Platform, u)->width = W;
+    AS(Platform, u)->height = H;
 
     EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
     con->ClearScreen(con);
@@ -94,7 +94,7 @@ IMPLEMENT(UefiPlatform, void, load_background, (void *self))
 IMPLEMENT(UefiPlatform, void, present, (void *self))
 {
     UefiPlatform *u = self;
-    i32 W = u->base.width, H = u->base.height;
+    i32 W = AS(Platform, u)->width, H = AS(Platform, u)->height;
     for (i32 y = 0; y < H; y++)
         memcpy((void *)(u->front->fb + (u64)y * u->front->stride),
                u->back_pix + (u64)y * W, (size_t)W * sizeof(u32));
@@ -144,25 +144,26 @@ IMPLEMENT(UefiPlatform, void, finish, (void *self, bool reboot))
 CONSTRUCTOR(UefiPlatform)
 {
     SUPER_CTOR(self, Platform);
+    Platform *b = AS(Platform, self);
 
-    self->base.frame_ms = 1000 / 30;
-    self->base.max_sparks = 10;
-    self->base.boot_test = true;
+    b->frame_ms = 1000 / 30;
+    b->max_sparks = 10;
+    b->boot_test = true;
 
 #ifdef _DEBUG
-    self->base.fps_overlay = true;
+    b->fps_overlay = true;
 #endif
 
 #ifndef _GEMRUSH_KIOSK
-    self->base.can_quit = true;
-    self->base.can_reboot = true;
-    self->base.exit_help = "Q SHUTDOWN   ! REBOOT";
+    b->can_quit = true;
+    b->can_reboot = true;
+    b->exit_help = "Q SHUTDOWN   ! REBOOT";
 #ifdef _DEBUG
-    self->base.exit_help_game = "Q SHUTDOWN  ! REBOOT";
+    b->exit_help_game = "Q SHUTDOWN  ! REBOOT";
 #endif
 #else
-    self->base.can_quit = false;
-    self->base.can_reboot = false;
+    b->can_quit = false;
+    b->can_reboot = false;
 #endif
 
     METHOD_LINK(base, UefiPlatform, init);

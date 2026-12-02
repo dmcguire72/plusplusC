@@ -351,7 +351,7 @@ typedef struct Game
 
 static bool overlaps_player(Game *g, i32 x, i32 y, i32 w, i32 h, i32 margin)
 {
-    Entity *p = &g->player->base;
+    Entity *p = AS(Entity, g->player);
     return x < ex(p) + p->w + margin && x + w > ex(p) - margin &&
            y < ey(p) + p->h + margin && y + h > ey(p) - margin;
 }
@@ -359,7 +359,7 @@ static bool overlaps_player(Game *g, i32 x, i32 y, i32 w, i32 h, i32 margin)
 static void spawn_gem(Game *g, int slot)
 {
     Gem *gem = g->gems[slot];
-    Entity *e = &gem->base;
+    Entity *e = AS(Entity, gem);
     e->w = e->h = g->u * 5;
     for (int tries = 0; tries < 30; tries++)
     {
@@ -400,7 +400,7 @@ static void new_game(Game *g)
 {
     clear_sparks(g);
     g->score = 0; g->gems_taken = 0; g->lives = 3; g->flash_ms = 0;
-    Entity *p = &g->player->base;
+    Entity *p = AS(Entity, g->player);
     p->w = p->h = g->u * 6;
     p->x = ((g->W - p->w) / 2) << FP;
     p->y = ((g->H + g->top - p->h) / 2) << FP;
@@ -434,13 +434,13 @@ static void test_init(Game *g)
     g->cw = u * 34; g->ch = u * 28;
     for (int i = 0; i < 2; i++)
     {
-        g->tp[i] = NEW(Player); g->tp[i]->base.w = g->tp[i]->base.h = u * 6;
-        g->tg[i] = NEW(Gem);    g->tg[i]->base.w = g->tg[i]->base.h = u * 5;
-        g->ts[i] = NEW(Fireball);  g->ts[i]->base.w = g->ts[i]->base.h = u * 4;
+        g->tp[i] = NEW(Player); AS(Entity, g->tp[i])->w = AS(Entity, g->tp[i])->h = u * 6;
+        g->tg[i] = NEW(Gem);    AS(Entity, g->tg[i])->w = AS(Entity, g->tg[i])->h = u * 5;
+        g->ts[i] = NEW(Fireball);  AS(Entity, g->ts[i])->w = AS(Entity, g->ts[i])->h = u * 4;
     }
     g->tg[0]->life_ms = 7000;
     g->tg[1]->life_ms = 2400;
-    Entity *b = &g->ts[1]->base;
+    Entity *b = AS(Entity, g->ts[1]);
     b->x = (u * 6) << FP;  b->y = (u * 5) << FP;
     b->vx = (u * 30) << FP; b->vy = (u * 22) << FP;
     g->test_ms = 0; g->last_scan = -1; g->last_char = 0;
@@ -459,10 +459,10 @@ static void test_step(Game *g, i32 dt)
     i32 t = g->test_ms;
     g->tp[0]->invuln_ms = 0;
     g->tp[1]->invuln_ms = 1600 - (t % 1600);
-    g->tg[0]->base.age = (u32)(t % 7000);
-    g->tg[1]->base.age = (u32)(t % 2400);
-    g->ts[0]->base.age = (u32)t;
-    Entity *b = &g->ts[1]->base;
+    AS(Entity, g->tg[0])->age = (u32)(t % 7000);
+    AS(Entity, g->tg[1])->age = (u32)(t % 2400);
+    AS(Entity, g->ts[0])->age = (u32)t;
+    Entity *b = AS(Entity, g->ts[1]);
     CALL(b, update, dt, g->cw, g->ch - 8 * label_ts(g), 0);
 }
 
@@ -512,9 +512,9 @@ static void draw_test(Game *g, Platform *d)
 
     Entity *ents[6] =
     {
-        &g->tp[0]->base, &g->tp[1]->base,
-        &g->tg[0]->base, &g->tg[1]->base,
-        &g->ts[0]->base, &g->ts[1]->base
+        AS(Entity, g->tp[0]), AS(Entity, g->tp[1]),
+        AS(Entity, g->tg[0]), AS(Entity, g->tg[1]),
+        AS(Entity, g->ts[0]), AS(Entity, g->ts[1])
     };
 
     i32 gx = (W - (3 * cw + 2 * gap)) / 2;
@@ -713,7 +713,7 @@ static void title_demo_reset(Game *g)
     (void)x0;
     (void)y0;
 
-    Entity *p = &g->att_p->base;
+    Entity *p = AS(Entity, g->att_p);
     p->w = p->h = g->u * 6;
     p->x = ((dw - p->w) / 2) << FP;
     p->y = ((dh - p->h) / 2) << FP;
@@ -723,7 +723,7 @@ static void title_demo_reset(Game *g)
 
     g->att_p->invuln_ms = 1200;
 
-    Entity *s0 = &g->att_s[0]->base;
+    Entity *s0 = AS(Entity, g->att_s[0]);
     s0->w = s0->h = g->u * 4;
     s0->x = (dw * 30 / 150) << FP;
     s0->y = (g->u * 3) << FP;
@@ -731,7 +731,7 @@ static void title_demo_reset(Game *g)
     s0->vy = (g->u * 15) << FP;
     s0->age = 0;
 
-    Entity *s1 = &g->att_s[1]->base;
+    Entity *s1 = AS(Entity, g->att_s[1]);
     s1->w = s1->h = g->u * 4;
     s1->x = (dw * 80 / 150) << FP;
     s1->y = (g->u * 6) << FP;
@@ -755,7 +755,7 @@ static void title_demo_step(Game *g, i32 dt)
 
     if (g->demo_flash_ms > 0) g->demo_flash_ms -= dt;
 
-    Entity *p = &g->att_p->base;
+    Entity *p = AS(Entity, g->att_p);
     CALL(p, update, dt, dw, dh, 0);
 
     i32 player_speed = (g->u * 55) << FP;
@@ -767,7 +767,7 @@ static void title_demo_step(Game *g, i32 dt)
 
     for (int i = 0; i < 2; i++)
     {
-        Entity *s = &g->att_s[i]->base;
+        Entity *s = AS(Entity, g->att_s[i]);
         CALL(s, update, dt, dw, dh, 0);
 
         if (g->att_p->invuln_ms > 0) continue;
@@ -807,15 +807,15 @@ static void title_step(Game *g, i32 dt)
         g->title_ms -= TT_CYCLE_MS;
 
     u32 age = (u32)g->title_ms;
-    g->att_g->base.age = age;
+    AS(Entity, g->att_g)->age = age;
 
     i32 cycle = g->title_ms - TT_CYCLE0;
 
     if (cycle < 0)
     {
-        g->att_p->base.age = age;
-        g->att_s[0]->base.age = age;
-        g->att_s[1]->base.age = age;
+        AS(Entity, g->att_p)->age = age;
+        AS(Entity, g->att_s[0])->age = age;
+        AS(Entity, g->att_s[1])->age = age;
         g->demo_cycle_ms = -1;
         return;
     }
@@ -827,9 +827,9 @@ static void title_step(Game *g, i32 dt)
 
     if (cycle < TT_DEMO0)
     {
-        g->att_p->base.age = age;
-        g->att_s[0]->base.age = age;
-        g->att_s[1]->base.age = age;
+        AS(Entity, g->att_p)->age = age;
+        AS(Entity, g->att_s[0])->age = age;
+        AS(Entity, g->att_s[1])->age = age;
     }
     else
     {
@@ -924,9 +924,9 @@ static void draw_title_demo(Game *g, Platform *d)
             c);
     }
 
-    draw_demo_entity(&g->att_s[0]->base, d, x0, y0);
-    draw_demo_entity(&g->att_s[1]->base, d, x0, y0);
-    draw_demo_entity(&g->att_p->base, d, x0, y0);
+    draw_demo_entity(AS(Entity, g->att_s[0]), d, x0, y0);
+    draw_demo_entity(AS(Entity, g->att_s[1]), d, x0, y0);
+    draw_demo_entity(AS(Entity, g->att_p), d, x0, y0);
 
     if (g->demo_lives <= 0)
     {
@@ -979,7 +979,7 @@ static void draw_title(Game *g, Platform *d)
     {
         c %= TT_CYCLE_MS;
         u32 rc[3] = { gold, palette_color(d, PAL_FIREBALL), palette_color(d, PAL_PLAYER_EDGE) };
-        Entity *ic[3] = { &g->att_g->base, &g->att_s[0]->base, &g->att_you->base };
+        Entity *ic[3] = { AS(Entity, g->att_g), AS(Entity, g->att_s[0]), AS(Entity, g->att_you) };
         i32 isz[3] = { u * 5, u * 4, u * 6 };
         for (i32 i = 0; i < 3; i++)
         {
@@ -1008,8 +1008,8 @@ static void draw_title(Game *g, Platform *d)
 static void set_dir(Game *g, i32 dx, i32 dy)
 {
     i32 speed = (g->u * 55) << FP;
-    g->player->base.vx = dx * speed;
-    g->player->base.vy = dy * speed;
+    AS(Entity, g->player)->vx = dx * speed;
+    AS(Entity, g->player)->vy = dy * speed;
 }
 
 static bool handle_input(Game *g)
@@ -1089,7 +1089,7 @@ static void step(Game *g, i32 dt)
     if (g->state == ST_TEST) { test_step(g, dt); return; }
     if (g->state == ST_TITLE) { title_step(g, dt); return; }
     if (g->state != ST_PLAY) return;
-    Entity *p = &g->player->base;
+    Entity *p = AS(Entity, g->player);
     if (g->flash_ms > 0) g->flash_ms -= dt;
 
     CALL(p, update, dt, g->W, g->H, g->top);
@@ -1121,7 +1121,7 @@ static void step(Game *g, i32 dt)
     for (int i = 0; i < GEM_SLOTS; i++)
     {
         Gem *gem = g->gems[i];
-        Entity *e = &gem->base;
+        Entity *e = AS(Entity, gem);
         CALL(e, update, dt, g->W, g->H, g->top);
         if (overlaps_player(g, ex(e), ey(e), e->w, e->h, 0))
         {
@@ -1173,9 +1173,9 @@ static void render(Game *g)
         draw_title(g, d);
     else
     {
-        for (int i = 0; i < GEM_SLOTS; i++) { Entity *e = &g->gems[i]->base; CALL(e, draw, d); }
+        for (int i = 0; i < GEM_SLOTS; i++) { Entity *e = AS(Entity, g->gems[i]); CALL(e, draw, d); }
         for (size_t i = 0; i < g->sparks.len; i++) { Entity *s = AS(Entity, g->sparks.data[i]); CALL(s, draw, d); }
-        { Entity *p = &g->player->base; CALL(p, draw, d); }
+        { Entity *p = AS(Entity, g->player); CALL(p, draw, d); }
     }
 
     if (g->flash_ms > 0)

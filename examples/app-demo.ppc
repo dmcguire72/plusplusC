@@ -84,9 +84,10 @@ DECONSTRUCTOR(Demo)
 IMPLEMENT(Demo, void, configure_args, (void *self))
 {
     Demo *this = (Demo *)self;
-    CALL(this->base.args, add_flag, "version", "Print version");
-    CALL(this->base.args, add_flag, "about", "Print about info");
-    CALL(this->base.args, add_flag, "add", "Add two 3D points");
+    Application *base = AS(Application, this);
+    CALL(base->args, add_flag, "version", "Print version");
+    CALL(base->args, add_flag, "about", "Print about info");
+    CALL(base->args, add_flag, "add", "Add two 3D points");
 }
 
 IMPLEMENT(Demo, int, run, (void *self))
@@ -124,9 +125,10 @@ IMPLEMENT(Demo, int, run, (void *self))
 IMPLEMENT(Demo, bool, process_args, (void *self))
 {
     Demo *this = (Demo *)self;
-    this->showVersion = CALL(this->base.args, get_bool, "version");
-    this->showAbout = CALL(this->base.args, get_bool, "about");
-    this->showAdd = CALL(this->base.args, get_bool, "add");
+    Application *base = AS(Application, this);
+    this->showVersion = CALL(base->args, get_bool, "version");
+    this->showAbout = CALL(base->args, get_bool, "about");
+    this->showAdd = CALL(base->args, get_bool, "add");
 
     return true;
 }
