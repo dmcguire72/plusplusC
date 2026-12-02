@@ -51,16 +51,6 @@ static void ucs2_to_ascii(const CHAR16 *src, char *dst, size_t max)
     dst[i] = '\0';
 }
 
-void __uefi_halt(int status)
-{
-    if (status != 0)
-    {
-        char msg[] = "\nprogram exited with non-zero status\n";
-        __uefi_write(msg, sizeof(msg) - 1, 1);
-    }
-    for (;;) __asm__ volatile("hlt");
-}
-
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 {
     __uefi_st    = st;
