@@ -7,6 +7,8 @@
 
 #define W32P_KEYQ_SIZE 64
 
+typedef HRESULT (WINAPI *w32p_dwm_flush_fn)(void);
+
 CLASS(Win32Platform, Platform)
 {
     BASE(Platform)
@@ -21,6 +23,10 @@ CLASS(Win32Platform, Platform)
     FIELD(bool, period_set)
     FIELD(bool, quit)
     FIELD(bool, lost_focus)
+
+    FIELD(w32p_dwm_flush_fn, dwm_flush)
+    FIELD(int, vsync_div)
+    FIELD(int, refresh_hz)
 
     FIELD(int, keyq[W32P_KEYQ_SIZE])
     FIELD(unsigned, kq_head)

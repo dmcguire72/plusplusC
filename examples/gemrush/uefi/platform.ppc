@@ -8,6 +8,63 @@
 #include <mem.h>
 
 CLASS_INFO(UefiPlatform, Platform);
+
+#define PRESENT_MERGE_GAP 16
+
+typedef struct { u64 v; } __attribute__((packed, may_alias)) present_u64u;
+
+static void present_fb_write(volatile u32 *dst, const u32 *src, size_t px)
+{
+    if (px && ((uintptr_t)dst & 4))
+    {
+        *dst++ = *src++;
+        px--;
+    }
+
+    volatile u64 *d = (volatile u64 *)dst;
+    for (size_t i = 0, pairs = px >> 1; i < pairs; i++)
+        d[i] = ((const present_u64u *)(src + i * 2))->v;
+
+    if (px & 1)
+        dst[px - 1] = src[px - 1];
+}
+
+static inline void present_flush(void)
+{
+#if defined(__x86_64__) || defined(__i386__)
+    __asm__ volatile("sfence" ::: "memory");
+#endif
+}
+
+static void present_diff(volatile u32 *fb, u32 stride, const u32 *back, u32 *shown, i32 W, i32 H)
+{
+    for (i32 y = 0; y < H; y++)
+    {
+        volatile u32 *row = fb + (u64)y * stride;
+        const u32 *b = back + (u64)y * W;
+        u32 *s = shown + (u64)y * W;
+
+        i32 x = 0;
+        while (x < W)
+        {
+            while (x < W && b[x] == s[x]) x++;
+            if (x >= W) break;
+
+            i32 x0 = x, last = x;
+            while (x < W && x - last <= PRESENT_MERGE_GAP)
+            {
+                if (b[x] != s[x]) last = x;
+                x++;
+            }
+
+            size_t n = (size_t)(last - x0 + 1);
+            present_fb_write(row + x0, b + x0, n);
+            memcpy(s + x0, b + x0, n * sizeof(u32));
+            x = last + 1;
+        }
+    }
+}
+
 METHOD_PROTO(UefiPlatform, void, close, (void *self));
 
 IMPLEMENT(UefiPlatform, bool, init, (void *self))
@@ -28,6 +85,8 @@ IMPLEMENT(UefiPlatform, bool, init, (void *self))
     u->bytes = (size_t)W * (size_t)H * sizeof(u32);
     u->bg_pix = malloc(u->bytes);
     u->back_pix = malloc(u->bytes);
+    u->shown_pix = malloc(u->bytes);
+    u->shown_valid = false;
     u->back = NEW(Display);
     if (!u->bg_pix || !u->back_pix || !u->back)
     {
@@ -69,6 +128,8 @@ IMPLEMENT(UefiPlatform, void, close, (void *self))
     if (u->front) { REMOVE(u->front); u->front = nullptr; }
     free(u->bg_pix);   u->bg_pix = nullptr;
     free(u->back_pix); u->back_pix = nullptr;
+    free(u->shown_pix); u->shown_pix = nullptr;
+    u->shown_valid = false;
 }
 
 IMPLEMENT(UefiPlatform, u32, color, (void *self, u8 r, u8 g, u8 b))
@@ -99,9 +160,24 @@ IMPLEMENT(UefiPlatform, void, present, (void *self))
 {
     UefiPlatform *u = self;
     i32 W = AS(Platform, u)->width, H = AS(Platform, u)->height;
+
+    if (u->shown_pix && u->shown_valid)
+    {
+        present_diff(u->front->fb, u->front->stride, u->back_pix, u->shown_pix, W, H);
+        present_flush();
+        return;
+    }
+
     for (i32 y = 0; y < H; y++)
-        memcpy((void *)(u->front->fb + (u64)y * u->front->stride),
-               u->back_pix + (u64)y * W, (size_t)W * sizeof(u32));
+        present_fb_write(u->front->fb + (u64)y * u->front->stride,
+                         u->back_pix + (u64)y * W, (size_t)W);
+
+    if (u->shown_pix)
+    {
+        memcpy(u->shown_pix, u->back_pix, u->bytes);
+        u->shown_valid = true;
+    }
+    present_flush();
 }
 
 IMPLEMENT(UefiPlatform, int, poll_key, (void *self))

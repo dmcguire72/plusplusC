@@ -4,6 +4,7 @@
 #include <class.pph>
 #include "platform.pph"
 #include <thread.h>
+#include <clock.h>
 #include <def.h>
 
 #define GR_WINDOW_TITLE "Gem Rush"
@@ -15,10 +16,11 @@
 #endif
 
 #if defined(FPS_30)
-    #define FRAME_MS (1000 / 30)
+    #define TARGET_FPS 30
 #else
-    #define FRAME_MS (1000 / 60)
+    #define TARGET_FPS 60
 #endif
+#define FRAME_MS (1000 / TARGET_FPS)
 
 CLASS_INFO(Win32Platform, Platform);
 
@@ -87,6 +89,52 @@ static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
+static void vsync_setup(Win32Platform *w)
+{
+    w->dwm_flush = nullptr;
+    w->vsync_div = 1;
+    w->refresh_hz = 60;
+
+    HMODULE dwm = LoadLibraryA("dwmapi.dll");
+    if (!dwm) return;
+    FARPROC fn = GetProcAddress(dwm, "DwmFlush");
+    if (!fn) return;
+
+    DEVMODEA dm = { 0 };
+    dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsA(nullptr, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1)
+        w->refresh_hz = (int)dm.dmDisplayFrequency;
+
+    int div = (w->refresh_hz + TARGET_FPS / 2) / TARGET_FPS;
+    w->vsync_div = div < 1 ? 1 : div;
+
+    w->dwm_flush = (w32p_dwm_flush_fn)(void *)fn;
+    w->base.frame_ms = 0;
+}
+
+static void vsync_wait(Win32Platform *w)
+{
+    if (!w->dwm_flush) return;
+
+    GdiFlush();
+
+    u64 t0 = clock_monotonic_ns();
+    for (int i = 0; i < w->vsync_div; i++)
+    {
+        if (FAILED(w->dwm_flush()))
+        {
+            w->dwm_flush = nullptr;
+            w->base.frame_ms = FRAME_MS;
+            return;
+        }
+    }
+
+    u64 min_ns = (u64)w->vsync_div * 1000000000ull / (u64)w->refresh_hz / 2;
+    u64 took = clock_monotonic_ns() - t0;
+    if (took < min_ns)
+        thread_sleep_ms((u32)((min_ns - took + 999999ull) / 1000000ull));
+}
+
 IMPLEMENT(Win32Platform, bool, init, (void *self))
 {
     Win32Platform *w = self;
@@ -146,6 +194,7 @@ IMPLEMENT(Win32Platform, bool, init, (void *self))
 
     timeBeginPeriod(1);
     w->period_set = true;
+    vsync_setup(w);
     return true;
 }
 
@@ -202,6 +251,8 @@ IMPLEMENT(Win32Platform, void, present, (void *self))
     HDC wdc = GetDC(w->hwnd);
     display_present(w->back, wdc);
     ReleaseDC(w->hwnd, wdc);
+
+    vsync_wait(w);
 }
 
 IMPLEMENT(Win32Platform, int, poll_key, (void *self))

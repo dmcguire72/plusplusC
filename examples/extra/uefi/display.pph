@@ -11,6 +11,7 @@ CLASS(Display)
     FIELD(u32, height)
     FIELD(u32, stride)
     FIELD(bool, bgr)
+    FIELD(bool, wc)
 
     METHOD(u32,  color,     (void *self, u8 r, u8 g, u8 b))
     METHOD(void, put,       (void *self, i32 x, i32 y, u32 c))

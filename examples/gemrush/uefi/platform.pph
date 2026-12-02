@@ -12,6 +12,8 @@ CLASS(UefiPlatform, Platform)
     FIELD(Display *, back)
     FIELD(u32 *, back_pix)
     FIELD(u32 *, bg_pix)
+    FIELD(u32 *, shown_pix)
+    FIELD(bool, shown_valid)
     FIELD(size_t, bytes)
     FIELD(bool, console_hidden)
 };

@@ -20,6 +20,10 @@ bool display_init(Display *d)
     d->height = info->VerticalResolution;
     d->stride = info->PixelsPerScanLine;
     d->bgr    = info->PixelFormat == PixelBGRReserved8BitPerColor;
+
+    u64 fb_bytes = (u64)d->stride * d->height * sizeof(u32);
+    if (gop->Mode->FrameBufferSize > fb_bytes) fb_bytes = gop->Mode->FrameBufferSize;
+    d->wc = __uefi_fb_enable_wc(gop->Mode->FrameBufferBase, fb_bytes);
     return true;
 }
 
@@ -55,6 +59,7 @@ IMPLEMENT(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32
 CONSTRUCTOR(Display)
 {
     self->fb = nullptr;
+    self->wc = false;
     METHOD_LINK(Display, color);
     METHOD_LINK(Display, put);
     METHOD_LINK(Display, fill_rect);

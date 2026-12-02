@@ -37,6 +37,8 @@ void   __uefi_stall_us(u64 us);
 bool   __uefi_get_time(EFI_TIME *t);
 u64    __uefi_unix_time(void);
 
+bool   __uefi_fb_enable_wc(u64 base, u64 size);
+
 void   __uefi_halt(int status) XXC_NORETURN;
 
 #endif
