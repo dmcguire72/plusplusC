@@ -1,3 +1,6 @@
+#if defined(NDEBUG)
+#define XXC_NO_RTTI_CHECKED_CAST // for performance
+#endif
 #include <class.pph>
 #include <cio.h>
 #include <alloc.h>
