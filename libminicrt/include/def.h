@@ -49,9 +49,17 @@
     #define XXC_TRAP() __builtin_trap()
 #endif
 
+#ifdef __UEFI__
 #define XXC_PARK() while (1) (void)0
+#else
+#define XXC_PARK() for (;;) thread_sleep_ms(1000);
+#endif
 
+#ifdef __UEFI__
+#define __NORETURN__ XXC_PARK();
+#else
 #define __NORETURN__ XXC_TRAP(); XXC_PARK();
+#endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
     #pragma intrinsic(_ReturnAddress)

@@ -53,16 +53,6 @@ static int handler_count = 0;
 static crt_lock_t g_atexit_lock = CRT_LOCK_INIT;
 static bool g_exiting = false;
 
-static XXC_NORETURN void park_forever(void)
-{
-#ifdef __UEFI__
-    __NORETURN__
-#else
-    for (;;)
-        thread_sleep_ms(1000);
-#endif
-}
-
 int atexit(atexit_func_t func)
 {
     if (func == nullptr)
@@ -85,7 +75,7 @@ XXC_NORETURN void exit(int status)
     if (g_exiting)
     {
         __crt_lock_release(&g_atexit_lock);
-        park_forever();
+        __NORETURN__
     }
     g_exiting = true;
     __crt_lock_release(&g_atexit_lock);
