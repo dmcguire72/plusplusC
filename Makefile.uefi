@@ -1,3 +1,4 @@
+
 # ++C Runtime Library
 # Licensed under the MIT License
 
@@ -25,30 +26,60 @@ KFLAGS ?=
 BOOT_INI = out/boot.ini
 
 CRT_SRCS = str mem dstr iarr parr map alloc atexit format cio clock path stackprot chkstk
-
 XXC_SRCS = class stream FileStream FSPath MemoryStream Map argparse app
 PLAT_SRCS = crt0 console fs clock
-CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
+
+CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) \
+           $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
            $(addprefix out/uefi_,$(PLAT_SRCS:=.o))
+
 DISPLAY_OBJ = out/uefi_display.o
+
+GEMRUSH_KIOSK ?= 0
+
+ifeq ($(GEMRUSH_KIOSK),1)
+GEMRUSH_CFLAGS = -D_GEMRUSH_KIOSK
+else
+GEMRUSH_CFLAGS =
+endif
+
+GEMRUSH_OBJS = out/gemrush.o \
+               out/gemrush_platform.o
+
+ifeq ($(APP),game-demo)
+APP_EXTRA_OBJS = $(GEMRUSH_OBJS)
+else
+APP_EXTRA_OBJS =
+endif
 
 all: out/disk.img
 
-out/crt_%.o: libminicrt/src/%.c
+out:
 	@mkdir -p out
+
+out/crt_%.o: libminicrt/src/%.c | out
 	$(CC) $(CFLAGS) -c $< -o $@
-out/uefi_%.o: platform/uefi/%.c
-	@mkdir -p out
+
+out/uefi_%.o: platform/uefi/%.c | out
 	$(CC) $(CFLAGS) -c $< -o $@
-out/xxc_%.o: libxxc/src/%.ppc
-	@mkdir -p out
+
+out/xxc_%.o: libxxc/src/%.ppc | out
 	$(CC) $(CFLAGS) -x c -c $< -o $@
-out/app_%.o: examples/%.ppc
-	@mkdir -p out
+
+out/app_%.o: examples/%.ppc | out
 	$(CC) $(CFLAGS) -x c -c $< -o $@
-out/uefi_%.o: examples/uefi/%.ppc
-	@mkdir -p out
-	$(CC) $(CFLAGS) -x c -c $< -o $@	
+
+out/uefi_%.o: examples/uefi/%.ppc | out
+	$(CC) $(CFLAGS) -x c -c $< -o $@
+
+out/gemrush.o: examples/gemrush/gemrush.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_platform.o: examples/gemrush/uefi/platform.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/uefi_display.o: examples/extra/uefi/display.ppc | out
+	$(CC) $(CFLAGS) -x c -c $< -o $@
 
 out/uefi-test.EFI: out/app_uefi-test.o $(CRT_OBJS)
 	lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib /opt:ref $^ /out:$@
@@ -56,7 +87,7 @@ out/uefi-test.EFI: out/app_uefi-test.o $(CRT_OBJS)
 out/%.EFI: out/app_%.o $(DISPLAY_OBJ) $(CRT_OBJS)
 	lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib /opt:ref $^ /out:$@
 
-out/BOOTX64.EFI: out/app_$(APP).o $(DISPLAY_OBJ) $(CRT_OBJS)
+out/BOOTX64.EFI: out/app_$(APP).o $(DISPLAY_OBJ) $(APP_EXTRA_OBJS) $(CRT_OBJS)
 	lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib /opt:ref $^ /out:$@
 
 out/disk.img: out/BOOTX64.EFI scripts/mkimage.sh
@@ -68,35 +99,39 @@ out/disk.iso: out/BOOTX64.EFI scripts/mkiso.sh
 iso: out/disk.iso
 
 run: out/disk.img
-	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir"; exit 1; }
 	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 64 -vga std \
 	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
+	  -drive if=pflash,format=raw,file=out/vars.fd \
+	  -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
 
 test: out/uefi-test.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/uefi-test.EFI out/disk.img
-	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found"; exit 1; }
 	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 64 -vga std \
 	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
+	  -drive if=pflash,format=raw,file=out/vars.fd \
+	  -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
 
 bmp: out/uefi-bmp.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/uefi-bmp.EFI out/disk.img
-	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found"; exit 1; }
 	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 64 -vga std \
 	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
+	  -drive if=pflash,format=raw,file=out/vars.fd \
+	  -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
 
-game: out/uefi-game.EFI scripts/mkimage.sh
-	sh scripts/mkimage.sh out/uefi-game.EFI out/disk.img
-	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+game: out/BOOTX64.EFI scripts/mkimage.sh
+	sh scripts/mkimage.sh out/BOOTX64.EFI out/disk.img
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found"; exit 1; }
 	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 64 -vga std \
 	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
+	  -drive if=pflash,format=raw,file=out/vars.fd \
+	  -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
 
 BOOT_INI_BASE = $(strip $(KBASE) $(if $(wildcard $(INITRD)),initrd=\$(INITRD_DST)))
 BOOT_INI_KERNEL = kernel=$(KERNEL_DST)
@@ -111,13 +146,14 @@ linux: out/uefi-linux.EFI scripts/mkimage.sh
 	@$(file >>$(BOOT_INI),$(BOOT_INI_ARGS))
 	@echo "$(BOOT_INI)"; cat $(BOOT_INI);
 	SIZE_MB=$(LINUX_SIZE_MB) EXTRA="$(KERNEL):$(KERNEL_DST) $(if $(wildcard $(INITRD)),$(INITRD):$(INITRD_DST)) $(BOOT_INI):boot.ini" sh scripts/mkimage.sh out/uefi-linux.EFI out/disk.img
-	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir or OVMF_CODE=/OVMF_VARS="; exit 1; }
+	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found"; exit 1; }
 	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 512 -vga std -serial stdio $(QEMU_FLAGS) \
 	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-	  -drive if=pflash,format=raw,file=out/vars.fd -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
+	  -drive if=pflash,format=raw,file=out/vars.fd \
+	  -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
 
 clean:
 	rm -rf out
 
-.PHONY: all run test bmp linux clean
+.PHONY: all run test bmp game linux iso clean

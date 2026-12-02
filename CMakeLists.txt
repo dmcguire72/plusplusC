@@ -207,7 +207,11 @@ if (XXC_BUILD_DEMO)
 
     if (WIN32)
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/WindowedDemo.cmake")
-        xxc_add_windowed_demo(gemrush examples/win32-game.ppc examples/win32/display.ppc examples/gem_rush.rc)
+        xxc_add_windowed_demo(gemrush 
+            examples/game-demo.ppc examples/gemrush/win32/gemrush.rc
+            examples/extra/win32/display.ppc examples/gemrush/win32/platform.ppc
+            examples/gemrush/gemrush.ppc
+        )
     endif()
 
     xxc_add_demo(app            examples/app-demo.ppc)

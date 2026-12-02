@@ -4,11 +4,9 @@
 #include <mem.h>
 #include <clock.h>
 #include <parr.h>
-#include "uefi/display.pph"
+#include "gemrush.pph"
 
 #define FP 8
-#define FRAME_MS (1000 / 30)
-#define MAX_SPARKS 10
 #define GEM_SLOTS 3
 
 static i32 isqrt(i32 n)
@@ -49,8 +47,8 @@ enum
     PAL_PLAYER_CORE,
     PAL_GEM,
     PAL_WHITE,
-    PAL_SPARK,
-    PAL_SPARK_HIGHLIGHT,
+    PAL_FIREBALL,
+    PAL_FIREBALL_HIGHLIGHT,
     PAL_CELL_BORDER,
     PAL_CELL_BACKGROUND,
     PAL_TEXT,
@@ -72,8 +70,8 @@ static const PaletteRGB PALETTE[PAL_COUNT] =
     [PAL_PLAYER_CORE]       = { 180, 250, 255 },
     [PAL_GEM]               = { 255, 170,   0 },
     [PAL_WHITE]             = { 255, 245, 210 },
-    [PAL_SPARK]             = { 255,  55,  25 },
-    [PAL_SPARK_HIGHLIGHT]   = { 255, 220,  65 },
+    [PAL_FIREBALL]             = { 255,  55,  25 },
+    [PAL_FIREBALL_HIGHLIGHT]   = { 255, 220,  65 },
     [PAL_CELL_BORDER]       = {  55,  85, 190 },
     [PAL_CELL_BACKGROUND]   = {  12,  14,  38 },
     [PAL_TEXT]              = { 220, 235, 255 },
@@ -88,25 +86,19 @@ static const PaletteRGB PALETTE[PAL_COUNT] =
     [PAL_BACKGROUND_BOTTOM] = {  18,  20,  65 }
 };
 
-static const u8 PALETTE_SWATCHES[] =
-{
-    PAL_PLAYER_EDGE, PAL_PLAYER_CORE, PAL_GEM, PAL_WHITE, PAL_SPARK,
-    PAL_SPARK_HIGHLIGHT, PAL_DARK, PAL_RULE, PAL_GOLD, PAL_GAME_OVER
-};
-
-static u32 palette_color(Display *d, int id)
+static u32 palette_color(Platform *d, int id)
 {
     const PaletteRGB *c = &PALETTE[id];
     return CALL(d, color, c->r, c->g, c->b);
 }
 
-static u32 palette_color_lift(Display *d, int id, u32 r, u32 g, u32 b)
+static u32 palette_color_lift(Platform *d, int id, u32 r, u32 g, u32 b)
 {
     const PaletteRGB *c = &PALETTE[id];
     return CALL(d, color, lift8(c->r, r), lift8(c->g, g), lift8(c->b, b));
 }
 
-static u32 palette_gradient(Display *d, int top_id, int bottom_id, i32 y, i32 height)
+static u32 palette_gradient(Platform *d, int top_id, int bottom_id, i32 y, i32 height)
 {
     const PaletteRGB *top = &PALETTE[top_id];
     const PaletteRGB *bottom = &PALETTE[bottom_id];
@@ -128,7 +120,7 @@ static i32 glyph_index(char c)
     return -1;
 }
 
-static void draw_text(Display *d, i32 x, i32 y, i32 s, const char *t, u32 col)
+static void draw_text(Platform *d, i32 x, i32 y, i32 s, const char *t, u32 col)
 {
     for (; *t; t++, x += 4 * s)
     {
@@ -149,7 +141,7 @@ static i32 text_width(const char *t, i32 s)
     return n ? n * 4 * s - s : 0;
 }
 
-static void draw_text_centered(Display *d, i32 cx, i32 y, i32 s, const char *t, u32 col)
+static void draw_text_centered(Platform *d, i32 cx, i32 y, i32 s, const char *t, u32 col)
 {
     draw_text(d, cx - text_width(t, s) / 2, y, s, t, col);
 }
@@ -162,7 +154,7 @@ static void u32_to_str(u32 v, char *out)
     out[n] = 0;
 }
 
-static void disc(Display *d, i32 cx, i32 cy, i32 r, u32 c)
+static void disc(Platform *d, i32 cx, i32 cy, i32 r, u32 c)
 {
     for (i32 dy = -r; dy <= r; dy++)
     {
@@ -182,7 +174,7 @@ CLASS(Entity)
     FIELD(u32, age)
 
     METHOD(void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
-    METHOD(void, draw,   (void *self, Display *d))
+    METHOD(void, draw,   (void *self, Platform *d))
 };
 
 CLASS_EXPORT(Entity);
@@ -196,7 +188,7 @@ IMPLEMENT(Entity, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
     e->x += (i32)(((i64)e->vx * dt_ms) / 1000);
     e->y += (i32)(((i64)e->vy * dt_ms) / 1000);
 }
-IMPLEMENT(Entity, void, draw, (void *self, Display *d)) { (void)self; (void)d; }
+IMPLEMENT(Entity, void, draw, (void *self, Platform *d)) { (void)self; (void)d; }
 
 CONSTRUCTOR(Entity)
 {
@@ -232,7 +224,7 @@ IMPLEMENT(Player, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
     if (ey(e) < top)           e->y = top << FP;
     if (ey(e) + e->h > H)      e->y = (H - e->h) << FP;
 }
-IMPLEMENT(Player, void, draw, (void *self, Display *d))
+IMPLEMENT(Player, void, draw, (void *self, Platform *d))
 {
     Player *p = self;
     Entity *e = AS(Entity, p);
@@ -259,7 +251,7 @@ CLASS(Gem, Entity)
 CLASS_EXPORT(Gem);
 CLASS_INFO(Gem, Entity);
 
-IMPLEMENT(Gem, void, draw, (void *self, Display *d))
+IMPLEMENT(Gem, void, draw, (void *self, Platform *d))
 {
     Gem *g = self;
     Entity *e = AS(Entity, g);
@@ -281,19 +273,19 @@ IMPLEMENT(Gem, void, draw, (void *self, Display *d))
 CONSTRUCTOR(Gem)
 {
     SUPER_CTOR(self, Entity);
-    self->life_ms = 7000;
+    self->life_ms = 9000;
     METHOD_LINK(base, Gem, draw);
 }
 DECONSTRUCTOR(Gem) { SUPER_DTOR(self, Entity); }
 
-CLASS(Spark, Entity)
+CLASS(Fireball, Entity)
 {
     BASE(Entity)
 };
-CLASS_EXPORT(Spark);
-CLASS_INFO(Spark, Entity);
+CLASS_EXPORT(Fireball);
+CLASS_INFO(Fireball, Entity);
 
-IMPLEMENT(Spark, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
+IMPLEMENT(Fireball, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
 {
     Entity *e = self;
     e->age += (u32)dt_ms;
@@ -304,28 +296,28 @@ IMPLEMENT(Spark, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
     if (ey(e) < top)          { e->y = top << FP;         e->vy = -e->vy; }
     if (ey(e) + e->h > H)     { e->y = (H - e->h) << FP;  e->vy = -e->vy; }
 }
-IMPLEMENT(Spark, void, draw, (void *self, Display *d))
+IMPLEMENT(Fireball, void, draw, (void *self, Platform *d))
 {
     Entity *e = self;
     i32 r = e->w / 2;
     i32 cx = ex(e) + r, cy = ey(e) + r;
     u32 flick = (u32)((isin((i32)e->age / 2) + 1000) * 90 / 2000);
-    disc(d, cx, cy, r, palette_color_lift(d, PAL_SPARK, 0, flick, 0));
-    disc(d, cx, cy, r / 2, palette_color_lift(d, PAL_SPARK_HIGHLIGHT, 0, 0, flick));
+    disc(d, cx, cy, r, palette_color_lift(d, PAL_FIREBALL, 0, flick, 0));
+    disc(d, cx, cy, r / 2, palette_color_lift(d, PAL_FIREBALL_HIGHLIGHT, 0, 0, flick));
 }
-CONSTRUCTOR(Spark)
+CONSTRUCTOR(Fireball)
 {
     SUPER_CTOR(self, Entity);
-    METHOD_LINK(base, Spark, update);
-    METHOD_LINK(base, Spark, draw);
+    METHOD_LINK(base, Fireball, update);
+    METHOD_LINK(base, Fireball, draw);
 }
-DECONSTRUCTOR(Spark) { SUPER_DTOR(self, Entity); }
+DECONSTRUCTOR(Fireball) { SUPER_DTOR(self, Entity); }
 
 enum { ST_TEST, ST_TITLE, ST_PLAY, ST_PAUSE, ST_OVER };
 
 typedef struct Game
 {
-    Display *back;
+    Platform *p;
     i32 W, H, top, u;
     i32 state;
     u32 score, best, gems_taken;
@@ -337,14 +329,24 @@ typedef struct Game
 
     Player *tp[2];
     Gem *tg[2];
-    Spark *ts[2];
+    Fireball *ts[2];
     i32 cw, ch;
     i32 test_ms;
     i32 last_scan, last_char;
     i32 kf[5];
 
-    bool drawFPS; // only used in debug builds for performance
+    bool drawFPS;
     bool reboot;
+
+    i32 title_ms;
+    Player *att_p;
+    Player *att_you;
+    Gem *att_g;
+    Fireball *att_s[2];
+
+    i32 demo_cycle_ms;
+    i32 demo_lives;
+    i32 demo_flash_ms;
 } Game;
 
 static bool overlaps_player(Game *g, i32 x, i32 y, i32 w, i32 h, i32 margin)
@@ -372,8 +374,8 @@ static void spawn_gem(Game *g, int slot)
 
 static void spawn_spark(Game *g)
 {
-    if (g->sparks.len >= MAX_SPARKS) return;
-    Spark *s = NEW(Spark);
+    if ((i32)g->sparks.len >= g->p->max_sparks) return;
+    Fireball *s = NEW(Fireball);
     Entity *e = AS(Entity, s);
     e->w = e->h = g->u * 4;
     for (int tries = 0; tries < 30; tries++)
@@ -382,7 +384,7 @@ static void spawn_spark(Game *g)
         e->x = x << FP; e->y = y << FP;
         if (!overlaps_player(g, x, y, e->w, e->h, g->u * 25)) break;
     }
-    i32 speed = g->u * (30 + imin((i32)g->gems_taken, 20)) ;
+    i32 speed = g->u * (30 + imin((i32)g->gems_taken, 20));
     e->vx = (rnd(0, 1) ? 1 : -1) * (speed / 2 + rnd(0, speed / 2)) << FP;
     e->vy = (rnd(0, 1) ? 1 : -1) * (speed / 2 + rnd(0, speed / 2)) << FP;
     parr_append_val(&g->sparks, s);
@@ -419,6 +421,13 @@ static char *app_hex(char *p, u32 v, int digits)
     return p;
 }
 
+static const char *help_line(char *buf, const char *base, const char *sep, const char *extra)
+{
+    char *p = app(buf, base);
+    if (extra && extra[0]) { p = app(p, sep); app(p, extra); }
+    return buf;
+}
+
 static void test_init(Game *g)
 {
     i32 u = g->u;
@@ -427,7 +436,7 @@ static void test_init(Game *g)
     {
         g->tp[i] = NEW(Player); g->tp[i]->base.w = g->tp[i]->base.h = u * 6;
         g->tg[i] = NEW(Gem);    g->tg[i]->base.w = g->tg[i]->base.h = u * 5;
-        g->ts[i] = NEW(Spark);  g->ts[i]->base.w = g->ts[i]->base.h = u * 4;
+        g->ts[i] = NEW(Fireball);  g->ts[i]->base.w = g->ts[i]->base.h = u * 4;
     }
     g->tg[0]->life_ms = 7000;
     g->tg[1]->life_ms = 2400;
@@ -457,7 +466,7 @@ static void test_step(Game *g, i32 dt)
     CALL(b, update, dt, g->cw, g->ch - 8 * label_ts(g), 0);
 }
 
-static void draw_cell(Game *g, Display *d, i32 x0, i32 y0, const char *label, Entity *e, bool local)
+static void draw_cell(Game *g, Platform *d, i32 x0, i32 y0, const char *label, Entity *e, bool local)
 {
     i32 lts = label_ts(g), cw = g->cw, ch = g->ch;
     u32 edge = palette_color(d, PAL_CELL_BORDER), fill = palette_color(d, PAL_CELL_BACKGROUND);
@@ -478,7 +487,7 @@ static void draw_cell(Game *g, Display *d, i32 x0, i32 y0, const char *label, En
     draw_text_centered(d, x0 + cw / 2, y0 + ch - 6 * lts, lts, label, lab);
 }
 
-static void draw_test(Game *g, Display *d)
+static void draw_test(Game *g, Platform *d)
 {
     i32 u = g->u, W = g->W, H = g->H, cw = g->cw, ch = g->ch, gap = u * 2;
     i32 lts = label_ts(g);
@@ -498,7 +507,7 @@ static void draw_test(Game *g, Display *d)
     static const char *labels[6] =
     {
         "PLAYER", "PLAYER FX", "GEM",
-        "GEM FX", "SPARK", "SPARK FX"
+        "GEM FX", "FIREBALL", "FIREBALL FX"
     };
 
     Entity *ents[6] =
@@ -537,17 +546,36 @@ static void draw_test(Game *g, Display *d)
     draw_text_centered(d, W / 2, y, lts, "PALETTE", dim);
     y += 7 * lts;
 
-    i32 swatch_count = (i32)(sizeof PALETTE_SWATCHES / sizeof PALETTE_SWATCHES[0]);
-    i32 sz = 5 * lts, sg = 2 * lts;
-    i32 px = W / 2 - (swatch_count * sz + (swatch_count - 1) * sg) / 2;
+    /* Display the complete palette in two centered rows. */
+    i32 swatch_count = PAL_COUNT;
+    i32 cols = 9;
+    i32 rows = (swatch_count + cols - 1) / cols;
 
-    for (int i = 0; i < swatch_count; i++)
+    i32 sz = 5 * lts;
+    i32 sg = 2 * lts;
+
+    for (int row = 0; row < rows; row++)
     {
-        u32 c = palette_color(d, PALETTE_SWATCHES[i]);
-        CALL(d, fill_rect, px + i * (sz + sg), y, sz, sz, c);
+        i32 count = imin(cols, swatch_count - row * cols);
+        i32 row_width = count * sz + (count - 1) * sg;
+        i32 px = (W - row_width) / 2;
+
+        for (int col = 0; col < count; col++)
+        {
+            i32 id = row * cols + col;
+            i32 sx = px + col * (sz + sg);
+            i32 sy = y + row * (sz + sg);
+
+            u32 c = palette_color(d, id);
+
+            /* Border keeps dark palette colors visible. */
+            CALL(d, fill_rect, sx, sy, sz, sz, dim);
+            CALL(d, fill_rect, sx + 1, sy + 1,
+                sz - 2, sz - 2, c);
+        }
     }
 
-    y += sz + 3 * lts;
+    y += rows * sz + (rows - 1) * sg + 2 * lts;
 
     draw_text_centered(d, W / 2, y, lts, "INPUT", dim);
     y += 7 * lts;
@@ -598,8 +626,383 @@ static void draw_test(Game *g, Display *d)
     draw_text_centered(d, W / 2, y, lts, line, dim);
 
     if ((g->test_ms / 500) & 1)
+    {
+        char hint[64];
         draw_text_centered(d, W / 2, H - 8 * lts, lts,
-            "ENTER CONTINUE   Q SHUTDOWN   ! REBOOT", gold);
+            help_line(hint, "ENTER CONTINUE", "   ", d->exit_help), gold);
+    }
+}
+
+#define TITLE_TEXT "GEM RUSH"
+#define TITLE_LEN  8
+
+enum
+{
+    TT_LETTER0    = 300,
+    TT_LETTER_MS  = 110,
+    TT_SHINE0     = 1500,
+    TT_SHINE_MS   = 75,
+    TT_SHINE_LEN  = 24,
+    TT_PROMPT0    = 1800,
+    TT_BLINK_MS   = 300,
+
+    TT_CYCLE0     = 1700,
+    TT_CYCLE_MS   = 15000,
+    TT_ROW_MS     = 900,
+    TT_TYPE_DELAY = 200,
+    TT_CHAR_MS    = 45,
+    TT_DEMO0      = 3600
+};
+
+static void set_title(Game *g)
+{
+    g->state = ST_TITLE;
+    g->title_ms = 0;
+    g->demo_cycle_ms = -1;
+}
+
+static void title_init(Game *g)
+{
+    g->att_p = NEW(Player);
+    g->att_you = NEW(Player);
+    g->att_g = NEW(Gem);
+    g->att_s[0] = NEW(Fireball);
+    g->att_s[1] = NEW(Fireball);
+    g->att_g->life_ms = 1000000;
+    g->title_ms = 0;
+    g->demo_cycle_ms = -1;
+    g->demo_lives = 3;
+    g->demo_flash_ms = 0;
+}
+
+static void title_free(Game *g)
+{
+    REMOVE(g->att_p);
+    REMOVE(g->att_you);
+    REMOVE(g->att_g);
+    REMOVE(g->att_s[0]);
+    REMOVE(g->att_s[1]);
+}
+
+static void title_demo_bounds(Game *g, i32 *x0, i32 *y0, i32 *w, i32 *h)
+{
+    i32 u = g->u;
+    i32 ah = g->H - g->top;
+
+    *w = g->W * 4 / 5;
+    if (*w > u * 150) *w = u * 150;
+    if (*w > g->W - u * 2) *w = g->W - u * 2;
+
+    *h = u * 16;
+    if (*h > ah * 14 / 100) *h = ah * 14 / 100;
+
+    i32 cy = g->top + ah * 66 / 100;
+
+    *x0 = (g->W - *w) / 2;
+    *y0 = cy - *h / 2;
+
+    if (*y0 < g->top) *y0 = g->top;
+    if (*y0 + *h > g->H) *y0 = g->H - *h;
+}
+
+static void title_demo_reset(Game *g)
+{
+    i32 dw, dh, x0, y0;
+    title_demo_bounds(g, &x0, &y0, &dw, &dh);
+
+    (void)x0;
+    (void)y0;
+
+    Entity *p = &g->att_p->base;
+    p->w = p->h = g->u * 6;
+    p->x = ((dw - p->w) / 2) << FP;
+    p->y = ((dh - p->h) / 2) << FP;
+    p->vx = (g->u * 55) << FP;
+    p->vy = 0;
+    p->age = 0;
+
+    g->att_p->invuln_ms = 1200;
+
+    Entity *s0 = &g->att_s[0]->base;
+    s0->w = s0->h = g->u * 4;
+    s0->x = (dw * 30 / 150) << FP;
+    s0->y = (g->u * 3) << FP;
+    s0->vx = (g->u * 18) << FP;
+    s0->vy = (g->u * 15) << FP;
+    s0->age = 0;
+
+    Entity *s1 = &g->att_s[1]->base;
+    s1->w = s1->h = g->u * 4;
+    s1->x = (dw * 80 / 150) << FP;
+    s1->y = (g->u * 6) << FP;
+    s1->vx = -((g->u * 22) << FP);
+    s1->vy = -((g->u * 15) << FP);
+    s1->age = 0;
+
+    g->demo_lives = 3;
+    g->demo_flash_ms = 0;
+}
+
+static void title_demo_step(Game *g, i32 dt)
+{
+    if (g->demo_lives <= 0) return;
+
+    i32 dw, dh, x0, y0;
+    title_demo_bounds(g, &x0, &y0, &dw, &dh);
+
+    (void)x0;
+    (void)y0;
+
+    if (g->demo_flash_ms > 0) g->demo_flash_ms -= dt;
+
+    Entity *p = &g->att_p->base;
+    CALL(p, update, dt, dw, dh, 0);
+
+    i32 player_speed = (g->u * 55) << FP;
+
+    if (ex(p) <= 0 && p->vx < 0)
+        p->vx = player_speed;
+    else if (ex(p) + p->w >= dw && p->vx > 0)
+        p->vx = -player_speed;
+
+    for (int i = 0; i < 2; i++)
+    {
+        Entity *s = &g->att_s[i]->base;
+        CALL(s, update, dt, dw, dh, 0);
+
+        if (g->att_p->invuln_ms > 0) continue;
+
+        i32 r = s->w / 2;
+        i32 cx = ex(s) + r;
+        i32 cy = ey(s) + r;
+
+        i32 nx = cx < ex(p) ? ex(p) :
+                 (cx > ex(p) + p->w ? ex(p) + p->w : cx);
+        i32 ny = cy < ey(p) ? ey(p) :
+                 (cy > ey(p) + p->h ? ey(p) + p->h : cy);
+
+        i32 dx = cx - nx;
+        i32 dy = cy - ny;
+
+        if (dx * dx + dy * dy < (r - r / 4) * (r - r / 4))
+        {
+            g->demo_lives--;
+            g->att_p->invuln_ms = 1600;
+            g->demo_flash_ms = 200;
+
+            if (g->demo_lives <= 0)
+            {
+                p->vx = 0;
+                p->vy = 0;
+            }
+        }
+    }
+}
+
+static void title_step(Game *g, i32 dt)
+{
+    g->title_ms += dt;
+
+    if (g->title_ms >= TT_CYCLE0 + 2 * TT_CYCLE_MS)
+        g->title_ms -= TT_CYCLE_MS;
+
+    u32 age = (u32)g->title_ms;
+    g->att_g->base.age = age;
+
+    i32 cycle = g->title_ms - TT_CYCLE0;
+
+    if (cycle < 0)
+    {
+        g->att_p->base.age = age;
+        g->att_s[0]->base.age = age;
+        g->att_s[1]->base.age = age;
+        g->demo_cycle_ms = -1;
+        return;
+    }
+
+    cycle %= TT_CYCLE_MS;
+
+    if (g->demo_cycle_ms >= 0 && cycle < g->demo_cycle_ms)
+        g->demo_cycle_ms = -1;
+
+    if (cycle < TT_DEMO0)
+    {
+        g->att_p->base.age = age;
+        g->att_s[0]->base.age = age;
+        g->att_s[1]->base.age = age;
+    }
+    else
+    {
+        i32 active_dt = dt;
+
+        if (g->demo_cycle_ms < TT_DEMO0)
+        {
+            title_demo_reset(g);
+            active_dt = cycle - TT_DEMO0;
+            if (active_dt < 0) active_dt = 0;
+        }
+
+        if (active_dt > 0)
+            title_demo_step(g, active_dt);
+    }
+
+    g->demo_cycle_ms = cycle;
+}
+
+static i32 title_big(Game *g) { i32 b = imin(g->u, 12); return b > 3 ? b : 3; }
+
+static void draw_ent_at(Entity *e, Platform *d, i32 cx, i32 cy, i32 sz)
+{
+    i32 ox = e->x, oy = e->y, ow = e->w, oh = e->h;
+    e->w = e->h = sz;
+    e->x = (cx - sz / 2) * (1 << FP);
+    e->y = (cy - sz / 2) * (1 << FP);
+    CALL(e, draw, d);
+    e->x = ox; e->y = oy; e->w = ow; e->h = oh;
+}
+
+static void draw_text_n(Platform *d, i32 x, i32 y, i32 s, const char *t, i32 n, u32 col)
+{
+    char buf[32];
+    i32 i = 0;
+    while (t[i] && i < n && i < 31) { buf[i] = t[i]; i++; }
+    buf[i] = 0;
+    draw_text(d, x, y, s, buf, col);
+}
+
+static void draw_demo_entity(Entity *e, Platform *d, i32 x0, i32 y0)
+{
+    i32 ox = e->x;
+    i32 oy = e->y;
+
+    e->x += x0 << FP;
+    e->y += y0 << FP;
+
+    CALL(e, draw, d);
+
+    e->x = ox;
+    e->y = oy;
+}
+
+static void draw_title_demo(Game *g, Platform *d)
+{
+    i32 u = g->u;
+    i32 x0, y0, dw, dh;
+
+    title_demo_bounds(g, &x0, &y0, &dw, &dh);
+
+    u32 edge = palette_color(d,
+        g->demo_flash_ms > 0 ? PAL_DAMAGE : PAL_RULE);
+    u32 fill = palette_color(d, PAL_CELL_BACKGROUND);
+    u32 grid = palette_color(d, PAL_INPUT_OFF);
+    u32 life_on = palette_color(d, PAL_PLAYER_EDGE);
+    u32 life_off = palette_color(d, PAL_INPUT_OFF);
+
+    CALL(d, fill_rect, x0 - 2, y0 - 2, dw + 4, dh + 4, edge);
+    CALL(d, fill_rect, x0, y0, dw, dh, fill);
+
+    i32 cell = u * 12;
+
+    for (i32 x = x0 + cell; x < x0 + dw; x += cell)
+        CALL(d, fill_rect, x, y0, 1, dh, grid);
+
+    for (i32 y = y0 + cell; y < y0 + dh; y += cell)
+        CALL(d, fill_rect, x0, y, dw, 1, grid);
+
+    i32 life_size = u * 2;
+    i32 life_gap = u;
+    i32 life_x = x0 + dw - u * 2 - 3 * life_size - 2 * life_gap;
+
+    for (i32 i = 0; i < 3; i++)
+    {
+        u32 c = i < g->demo_lives ? life_on : life_off;
+        CALL(d, fill_rect,
+            life_x + i * (life_size + life_gap),
+            y0 + u,
+            life_size,
+            life_size,
+            c);
+    }
+
+    draw_demo_entity(&g->att_s[0]->base, d, x0, y0);
+    draw_demo_entity(&g->att_s[1]->base, d, x0, y0);
+    draw_demo_entity(&g->att_p->base, d, x0, y0);
+
+    if (g->demo_lives <= 0)
+    {
+        i32 ts = u / 2 > 1 ? u / 2 : 2;
+        draw_text_centered(d,
+            x0 + dw / 2,
+            y0 + dh / 2 - 5 * ts / 2,
+            ts,
+            "GAME OVER",
+            palette_color(d, PAL_GAME_OVER));
+    }
+}
+
+static void draw_title(Game *g, Platform *d)
+{
+    i32 u = g->u, W = g->W, H = g->H, cx = W / 2;
+    i32 t = g->title_ms;
+    i32 ah = H - g->top;
+    i32 big = title_big(g);
+    i32 ls = big - 1;
+    i32 sm = big / 2 > 1 ? big / 2 : 2;
+
+    u32 gold = palette_color(d, PAL_GOLD);
+    u32 hot = palette_color(d, PAL_WHITE);
+    u32 shadow = palette_color(d, PAL_FIREBALL);
+
+    i32 ts = big * 3;
+    while (ts > 1 && text_width(TITLE_TEXT, ts) > W * 7 / 10) ts--;
+    i32 tx = cx - text_width(TITLE_TEXT, ts) / 2, ty = g->top + ah / 12;
+    i32 sh = ts / 6 > 1 ? ts / 6 : 1;
+    for (i32 i = 0; i < TITLE_LEN; i++)
+    {
+        i32 born = TT_LETTER0 + i * TT_LETTER_MS;
+        if (t < born) break;
+        bool shine = t >= TT_SHINE0 && ((t - TT_SHINE0) / TT_SHINE_MS) % TT_SHINE_LEN == i;
+        char s[2] = { TITLE_TEXT[i], 0 };
+        draw_text(d, tx + i * 4 * ts + sh, ty + sh, ts, s, shadow);
+        draw_text(d, tx + i * 4 * ts, ty, ts, s, (t - born < 160 || shine) ? hot : gold);
+    }
+
+    static const char *rows[3] = { "GEM - 10 PTS", "FIREBALL", "YOU" };
+    i32 rowh = u * 8, slot = u * 8, maxw = 0;
+    for (int i = 0; i < 3; i++)
+        if (text_width(rows[i], ls) > maxw) maxw = text_width(rows[i], ls);
+    i32 bx = cx - (slot + maxw) / 2;
+    i32 ry = g->top + ah * 33 / 100;
+
+    i32 c = t - TT_CYCLE0;
+    if (c >= 0)
+    {
+        c %= TT_CYCLE_MS;
+        u32 rc[3] = { gold, palette_color(d, PAL_FIREBALL), palette_color(d, PAL_PLAYER_EDGE) };
+        Entity *ic[3] = { &g->att_g->base, &g->att_s[0]->base, &g->att_you->base };
+        i32 isz[3] = { u * 5, u * 4, u * 6 };
+        for (i32 i = 0; i < 3; i++)
+        {
+            i32 on = c - i * TT_ROW_MS;
+            if (on < 0) break;
+            i32 rcy = ry + i * rowh + rowh / 2;
+            draw_ent_at(ic[i], d, bx + slot / 2, rcy, isz[i]);
+            i32 n = on > TT_TYPE_DELAY ? (on - TT_TYPE_DELAY) / TT_CHAR_MS : 0;
+            draw_text_n(d, bx + slot, rcy - 5 * ls / 2, ls, rows[i], n, rc[i]);
+        }
+
+        if (c >= TT_DEMO0)
+            draw_title_demo(g, d);
+    }
+
+    if (t >= TT_PROMPT0 && ((t / TT_BLINK_MS) & 1) == 0)
+        draw_text_centered(d, cx, g->top + ah * 80 / 100, big, "PRESS ENTER TO START", gold);
+
+    i32 hy = g->top + ah * 89 / 100;
+    char hint[64];
+    draw_text_centered(d, cx, hy, sm, "ARROWS OR WASD FOR MOVEMENT", palette_color(d, PAL_TEXT));
+    draw_text_centered(d, cx, hy + 8 * sm,
+        sm, help_line(hint, "SPACE BRAKE  P PAUSE", "  ", d->exit_help_game), palette_color(d, PAL_DIM));
 }
 
 static void set_dir(Game *g, i32 dx, i32 dy)
@@ -611,49 +1014,49 @@ static void set_dir(Game *g, i32 dx, i32 dy)
 
 static bool handle_input(Game *g)
 {
+    Platform *p = g->p;
     int k;
-    while ((k = __uefi_poll_key()) >= 0)
+    while ((k = CALL(p, poll_key)) != GR_KEY_NONE)
     {
         int scan = k >> 16, ch = k & 0xFFFF;
         g->last_scan = scan; g->last_char = ch;
         if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
 
-        int kidx = (scan == 1 || ch == 'w') ? 0 : (scan == 2 || ch == 's') ? 1 :
-                   (scan == 4 || ch == 'a') ? 2 : (scan == 3 || ch == 'd') ? 3 : ch == ' ' ? 4 : -1;
+        int kidx = (scan == GR_SCAN_UP    || ch == 'w') ? 0 : (scan == GR_SCAN_DOWN  || ch == 's') ? 1 :
+                   (scan == GR_SCAN_LEFT  || ch == 'a') ? 2 : (scan == GR_SCAN_RIGHT || ch == 'd') ? 3 : ch == ' ' ? 4 : -1;
         if (kidx >= 0) g->kf[kidx] = 250;
-#ifndef _GEMRUSH_LOCKDOWN
-        if (scan == 0x17 || ch == '!') return false;
 
-        if (scan == 0x17 || ch == 'q') { 
-            g->reboot = false;
-            return false;
-        }
-#endif
-#ifdef _DEBUG
-        if (ch == 'f')
+        if (p->can_quit)
         {
-            if (g->drawFPS == true) g->drawFPS = false;
-            else if (g->drawFPS == false) g->drawFPS = true;
+            if (scan == GR_SCAN_ESC)             { g->reboot = p->can_reboot; return false; }
+            if (ch == '!' && p->can_reboot)      { g->reboot = true;          return false; }
+            if (ch == 'q')                       { g->reboot = false;         return false; }
+        }
+
+        if (ch == 'f' && p->fps_overlay)
+        {
+            g->drawFPS = !g->drawFPS;
             continue;
         }
-#endif
+
         if (g->state == ST_TEST)
         {
-            if (ch == '\r') g->state = ST_TITLE;
-#ifdef _DEBUG
-            puts("Exiting TEST screen, continuing to title screen...");
-#endif
+            if (ch == '\r' || ch == '\n')
+            {
+                CALL(p, trace, "Exiting TEST screen, continuing to title screen...");
+                set_title(g);
+            }
             continue;
         }
+#ifndef _GEMRUSH_KIOSK
         if (ch == 't' && (g->state == ST_TITLE || g->state == ST_OVER))
         {
             g->test_ms = 0; g->state = ST_TEST;
-#ifdef _DEBUG
-            puts("Entering TEST screen, press ENTER to continue to the title screen.");
-#endif
+            CALL(p, trace, "Entering TEST screen, press ENTER to continue to the title screen.");
             continue;
         }
-        if (ch == 'r' && g->state != ST_TITLE) { new_game(g); g->state = ST_TITLE; continue; }
+#endif
+        if (ch == 'r' && g->state != ST_TITLE) { new_game(g); set_title(g); continue; }
 
         if (g->state == ST_OVER) continue;
         if (ch == 'p')
@@ -664,10 +1067,10 @@ static bool handle_input(Game *g)
         }
 
         i32 dx = 0, dy = 0; bool move = true;
-        if (scan == 1 || ch == 'w')      dy = -1;
-        else if (scan == 2 || ch == 's') dy = 1;
-        else if (scan == 3 || ch == 'd') dx = 1;
-        else if (scan == 4 || ch == 'a') dx = -1;
+        if (scan == GR_SCAN_UP    || ch == 'w') dy = -1;
+        else if (scan == GR_SCAN_DOWN  || ch == 's') dy = 1;
+        else if (scan == GR_SCAN_RIGHT || ch == 'd') dx = 1;
+        else if (scan == GR_SCAN_LEFT  || ch == 'a') dx = -1;
         else if (ch == ' ')              { /* brake */ }
         else if (ch == '\r' || ch == '\n') { if (g->state == ST_TITLE) g->state = ST_PLAY; move = false; }
         else move = false;
@@ -684,6 +1087,7 @@ static bool handle_input(Game *g)
 static void step(Game *g, i32 dt)
 {
     if (g->state == ST_TEST) { test_step(g, dt); return; }
+    if (g->state == ST_TITLE) { title_step(g, dt); return; }
     if (g->state != ST_PLAY) return;
     Entity *p = &g->player->base;
     if (g->flash_ms > 0) g->flash_ms -= dt;
@@ -731,11 +1135,12 @@ static void step(Game *g, i32 dt)
     }
 }
 
-static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t bytes)
+static void render(Game *g)
 {
-    memcpy(back_pix, bg_pix, bytes);
+    Platform *d = g->p;
+    CALL(d, load_background);
     i32 u = g->u, W = g->W;
-#ifdef _DEBUG
+
     static bool fps_initialized = false;
     static u64 fps_window_start = 0;
     static u32 fps_frames = 0;
@@ -760,12 +1165,12 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
         fps_window_start = fps_now;
     }
 
-#endif
-
     u32 gold = palette_color(d, PAL_GOLD);
 
     if (g->state == ST_TEST)
         draw_test(g, d);
+    else if (g->state == ST_TITLE)
+        draw_title(g, d);
     else
     {
         for (int i = 0; i < GEM_SLOTS; i++) { Entity *e = &g->gems[i]->base; CALL(e, draw, d); }
@@ -800,31 +1205,16 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
         CALL(d, fill_rect, W - u * 3 - (i + 1) * u * 5, (g->top - u * 3) / 2, u * 3, u * 3, icon);
 
     i32 big = imin(u, 12) > 3 ? imin(u, 12) : 3, cx = W / 2, cy = (g->H + g->top) / 2;
-    if (g->state == ST_TITLE)
-    {
-        draw_text_centered(d, cx, cy - big * 10, big * 2, "GEM RUSH", gold);
-        draw_text_centered(d, cx, cy + big * 4, big / 2 > 1 ? big / 2 : 2, "ARROWS OR WASD FOR MOVEMENT", white);
-#ifndef _DEBUG
-#define ST_TITLE_HELP_TEXT "SPACE BRAKE  P PAUSE"
-#else
-#define ST_TITLE_HELP_TEXT "SPACE BRAKE  P PAUSE  R RESTART  Q SHUTDOWN  ! REBOOT"
-#endif
-        draw_text_centered(d, cx, cy + big * 8, big / 2 > 1 ? big / 2 : 2, ST_TITLE_HELP_TEXT, dim);
-    }
-    else if (g->state == ST_PAUSE)
+    if (g->state == ST_PAUSE)
         draw_text_centered(d, cx, cy - big * 2, big, "PAUSED", white);
     else if (g->state == ST_OVER)
     {
         draw_text_centered(d, cx, cy - big * 10, big * 2, "GAME OVER", palette_color(d, PAL_GAME_OVER));
-#ifndef _DEBUG
-#define ST_OVER_HELP_TEXT "R RESTART"
-#else
-#define ST_OVER_HELP_TEXT "R RESTART  Q SHUTDOWN  ! REBOOT"
-#endif
-        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2, ST_OVER_HELP_TEXT, white);
+        char hint[64];
+        draw_text_centered(d, cx, cy + big * 3, big / 2 > 1 ? big / 2 : 2,
+            help_line(hint, "R RESTART", "  ", d->exit_help_game), white);
     }
 
-#ifdef _DEBUG
     if (g->drawFPS) {
         i32 lts = label_ts(g);
         i32 y = g->top + u * 2;
@@ -840,131 +1230,136 @@ static void render(Game *g, Display *d, const u32 *bg_pix, u32 *back_pix, size_t
             fps_line,
             gold);
     }
-#endif
-
 }
 
-int program(parr_t csArgs)
+
+static void build_background(Game *g)
 {
-    (void)csArgs;
-    EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
-#ifdef _DEBUG
-    puts("Starting GEM RUSH...");
-#endif
-    SCOPED_NEW(Display, front);
-    if (!display_init(front))
-    {
-#ifdef _DEBUG
-        fputs("no usable GOP framebuffer\n", SIOERR);
-#endif
-        return 1;
-    }
-    i32 W = (i32)front->width, H = (i32)front->height;
-    size_t bytes = (size_t)W * (size_t)H * sizeof(u32);
-#ifdef _DEBUG
-    puts("Entering TEST screen, press T to return here later, ENTER to continue to the title screen.");
-#endif
-    u32 *bg_pix   = malloc(bytes);
-    u32 *back_pix = malloc(bytes);
-    if (!bg_pix || !back_pix)
-    {
-#ifdef _DEBUG
-        fputs("out of memory for back buffers\n", SIOERR);
-#endif
-        free(bg_pix); free(back_pix);
-        return 1;
-    }
-
-    SCOPED_NEW(Display, back);
-    back->fb = (volatile u32 *)back_pix;
-    back->width = front->width; back->height = front->height;
-    back->stride = front->width; back->bgr = front->bgr;
-
-    Game g;
-    memset(&g, 0, sizeof g);
-    g.back = back; g.W = W; g.H = H;
-    g.u = H / 150 < 2 ? 2 : H / 150;
-    g.top = g.u * 9;
-    g.state = ST_TEST;
-    g.sparks = parr_new(nullptr, 0);
-    g.player = NEW(Player);
-    g.drawFPS = false;
-    g.reboot = true;
-    for (int i = 0; i < GEM_SLOTS; i++) g.gems[i] = NEW(Gem);
-    new_game(&g);
-    test_init(&g);
+    Platform *p = g->p;
+    i32 W = g->W, H = g->H;
 
     for (i32 y = 0; y < H; y++)
     {
-        u32 row = palette_gradient(back, PAL_BACKGROUND_TOP, PAL_BACKGROUND_BOTTOM, y, H);
-        CALL(back, fill_rect, 0, y, W, 1, row);
+        u32 row = palette_gradient(p, PAL_BACKGROUND_TOP, PAL_BACKGROUND_BOTTOM, y, H);
+        CALL(p, fill_rect, 0, y, W, 1, row);
     }
-    {
-        u32 line = palette_color(back, PAL_INPUT_OFF);
-        i32 cell = g.u * 12;
-        for (i32 x = cell; x < W; x += cell) CALL(back, fill_rect, x, g.top, 1, H - g.top, line);
-        for (i32 y = g.top + cell; y < H; y += cell) CALL(back, fill_rect, 0, y, W, 1, line);
-    }
-    memcpy(bg_pix, back_pix, bytes);
 
-    con->ClearScreen(con);
-    con->EnableCursor(con, false);
+    u32 line = palette_color(p, PAL_INPUT_OFF);
+    i32 cell = g->u * 12;
+    for (i32 x = cell; x < W; x += cell) CALL(p, fill_rect, x, g->top, 1, H - g->top, line);
+    for (i32 y = g->top + cell; y < H; y += cell) CALL(p, fill_rect, 0, y, W, 1, line);
+
+    CALL(p, save_background);
+}
+
+IMPLEMENT(Platform, bool, pump, (void *self)) { (void)self; return true; }
+IMPLEMENT(Platform, bool, focus_lost, (void *self)) { (void)self; return false; }
+IMPLEMENT(Platform, void, trace, (void *self, const char *msg)) { (void)self; (void)msg; }
+IMPLEMENT(Platform, void, finish, (void *self, bool reboot)) { (void)self; (void)reboot; }
+
+CONSTRUCTOR(Platform)
+{
+    self->frame_ms = 1000 / 30;
+    self->max_sparks = 10;
+    self->boot_test = false;
+    self->fps_overlay = false;
+    self->can_quit = true;
+    self->can_reboot = false;
+    self->exit_help = "";
+    self->exit_help_game = "";
+    self->width = self->height = 0;
+    METHOD_LINK(Platform, pump);
+    METHOD_LINK(Platform, focus_lost);
+    METHOD_LINK(Platform, trace);
+    METHOD_LINK(Platform, finish);
+}
+DECONSTRUCTOR(Platform) { (void)self; }
+
+CLASS_INFO_ROOT(Platform);
+
+static bool platform_ready(const Platform *p)
+{
+    return p && p->init && p->close && p->color && p->fill_rect &&
+           p->save_background && p->load_background && p->present &&
+           p->poll_key && p->sleep_ms;
+}
+
+int gemrush_run(Platform *p)
+{
+    if (!platform_ready(p)) return 1;
+
+    CALL(p, trace, "Starting GEM RUSH...");
+    if (!CALL(p, init)) return 1;
+
+    Game g;
+    memset(&g, 0, sizeof g);
+    g.p = p; g.W = p->width; g.H = p->height;
+    g.u = g.H / 150 < 2 ? 2 : g.H / 150;
+    g.top = g.u * 9;
+    g.sparks = parr_new(nullptr, 0);
+    g.player = NEW(Player);
+    for (int i = 0; i < GEM_SLOTS; i++) g.gems[i] = NEW(Gem);
+    new_game(&g);
+    test_init(&g);
+    title_init(&g);
+    build_background(&g);
+
+    if (p->boot_test)
+    {
+        g.state = ST_TEST;
+        CALL(p, trace, "Entering TEST screen, press T to return here later, ENTER to continue to the title screen.");
+    }
+    else
+        set_title(&g);
+
     u64 last = clock_monotonic_ms();
-#ifdef _DEBUG
     u64 frames = 0, start = last;
-#endif
 
-    while (handle_input(&g))
+    for (;;)
     {
+        if (!CALL(p, pump)) break;
+
+        if (CALL(p, focus_lost) && g.state == ST_PLAY) g.state = ST_PAUSE;
+
+        if (!handle_input(&g)) break;
+
         u64 now = clock_monotonic_ms();
         i32 dt = (i32)(now - last);
         if (dt > 50) dt = 50;
         last = now;
-        step(&g, dt);
-        render(&g, back, bg_pix, back_pix, bytes);
 
-        for (i32 y = 0; y < H; y++)
-            memcpy((void *)(front->fb + (u64)y * front->stride),
-                   back_pix + (u64)y * W, (size_t)W * sizeof(u32));
-#ifdef _DEBUG
+        step(&g, dt);
+        render(&g);
+        CALL(p, present);
         frames++;
-#endif
 
         u64 spent = clock_monotonic_ms() - now;
-        if (spent < FRAME_MS) __uefi_stall_us((FRAME_MS - spent) * 1000);
+        if (spent < (u64)p->frame_ms) CALL(p, sleep_ms, (u32)((u64)p->frame_ms - spent));
     }
-#ifdef _DEBUG
+
     u64 elapsed = clock_monotonic_ms() - start;
-#endif
     if (g.score > g.best) g.best = g.score;
 
-    con->EnableCursor(con, true);
-    con->ClearScreen(con);
-#ifdef _DEBUG
-    printf("GEM RUSH  best score %u  (%llu frames, %llu fps avg)\n", g.best,
-           (unsigned long long)frames,
-           (unsigned long long)(elapsed ? frames * 1000 / elapsed : 0));
-    puts("Exiting GEM RUSH...");
-#endif
+    CALL(p, close);
+
+    char line[96];
+    char *s = app(line, "GEM RUSH  best score ");
+    s = app_u32(s, g.best);
+    s = app(s, "  (");
+    s = app_u32(s, (u32)frames);
+    s = app(s, " frames, ");
+    s = app_u32(s, (u32)(elapsed ? frames * 1000 / elapsed : 0));
+    app(s, " fps avg)");
+    CALL(p, trace, line);
+    CALL(p, trace, "Exiting GEM RUSH...");
+
     clear_sparks(&g);
     parr_free(&g.sparks);
     REMOVE(g.player);
     test_free(&g);
+    title_free(&g);
     for (int i = 0; i < GEM_SLOTS; i++) REMOVE(g.gems[i]);
-    free(bg_pix);
-    free(back_pix);
-#ifndef _GEMRUSH_LOCKDOWN
-    if (!g.reboot) {
-#ifdef _DEBUG
-        puts("Shutting down...");
-#endif
-        __uefi_st->RuntimeServices->ResetSystem(EfiResetShutdown, 0, 0, nullptr);
-    } else {
-#ifdef _DEBUG
-        puts("Restarting...");
-#endif
-        __uefi_st->RuntimeServices->ResetSystem(EfiResetCold, 0, 0, nullptr);
-    }
-#endif
+
+    CALL(p, finish, g.reboot);
     return 0;
 }

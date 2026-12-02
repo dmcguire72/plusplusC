@@ -36,4 +36,4 @@ BEGIN
     END
 END
 
-IDI_APP_ICON ICON "..\\examples\\assets\\gr_gem.ico"
+IDI_APP_ICON ICON "..\\examples\\gemrush\\assets\\gr_gem.ico"

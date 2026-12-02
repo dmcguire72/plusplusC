@@ -1,0 +1,35 @@
+#if defined(__UEFI__)
+#include "gemrush/uefi/platform.pph"
+
+int program(parr_t csArgs)
+{
+    (void)csArgs;
+
+    SCOPED_NEW(UefiPlatform, plat);
+    if (!plat) return 1;
+    Platform *iPlat = AS(Platform, plat);
+
+    return gemrush_run(iPlat);
+}
+#elif defined(_WIN32)
+#include "gemrush/win32/platform.pph"
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+{
+    (void)hPrevInstance; (void)lpCmdLine;
+
+    Win32Platform *plat = NEW(Win32Platform);
+    if (!plat) return 1;
+    Platform *iPlat = AS(Platform, plat);
+
+    plat->instance = hInstance;
+    plat->cmd_show = nCmdShow;
+
+    int rc = gemrush_run(iPlat);
+
+    REMOVE(plat);
+    return rc;
+}
+#else
+#error "Unsupported platform"
+#endif

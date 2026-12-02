@@ -1,0 +1,32 @@
+#ifndef WIN32_PLATFORM_H
+#define WIN32_PLATFORM_H
+
+#include "../../extra/win32/winapi.h"
+#include "../../extra/win32/display.pph"
+#include "../gemrush.pph"
+
+#define W32P_KEYQ_SIZE 64
+
+CLASS(Win32Platform, Platform)
+{
+    BASE(Platform)
+
+    FIELD(HINSTANCE, instance)
+    FIELD(int, cmd_show)
+
+    FIELD(HWND, hwnd)
+    FIELD(Display *, back)
+    FIELD(Display *, bg)
+    FIELD(bool, shown)
+    FIELD(bool, period_set)
+    FIELD(bool, quit)
+    FIELD(bool, lost_focus)
+
+    FIELD(int, keyq[W32P_KEYQ_SIZE])
+    FIELD(unsigned, kq_head)
+    FIELD(unsigned, kq_tail)
+};
+
+CLASS_EXPORT(Win32Platform);
+
+#endif /* WIN32_PLATFORM_H */

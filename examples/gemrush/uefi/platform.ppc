@@ -1,0 +1,185 @@
+#include "platform.pph"
+#include <cio.h>
+#include <alloc.h>
+#include <mem.h>
+
+CLASS_INFO(UefiPlatform, Platform);
+METHOD_PROTO(UefiPlatform, void, close, (void *self));
+
+IMPLEMENT(UefiPlatform, bool, init, (void *self))
+{
+    UefiPlatform *u = self;
+
+    u->front = NEW(Display);
+    if (!u->front || !display_init(u->front))
+    {
+#ifdef _DEBUG
+        fputs("no usable GOP framebuffer\n", SIOERR);
+#endif
+        UefiPlatform__close(u);
+        return false;
+    }
+
+    i32 W = (i32)u->front->width, H = (i32)u->front->height;
+    u->bytes = (size_t)W * (size_t)H * sizeof(u32);
+    u->bg_pix = malloc(u->bytes);
+    u->back_pix = malloc(u->bytes);
+    u->back = NEW(Display);
+    if (!u->bg_pix || !u->back_pix || !u->back)
+    {
+#ifdef _DEBUG
+        fputs("out of memory for back buffers\n", SIOERR);
+#endif
+        UefiPlatform__close(u);
+        return false;
+    }
+
+    u->back->fb = (volatile u32 *)u->back_pix;
+    u->back->width = u->front->width;
+    u->back->height = u->front->height;
+    u->back->stride = u->front->width;
+    u->back->bgr = u->front->bgr;
+
+    u->base.width = W;
+    u->base.height = H;
+
+    EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
+    con->ClearScreen(con);
+    con->EnableCursor(con, false);
+    u->console_hidden = true;
+    return true;
+}
+
+IMPLEMENT(UefiPlatform, void, close, (void *self))
+{
+    UefiPlatform *u = self;
+
+    if (u->console_hidden)
+    {
+        EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
+        con->EnableCursor(con, true);
+        con->ClearScreen(con);
+        u->console_hidden = false;
+    }
+    if (u->back)  { REMOVE(u->back);  u->back = nullptr; }
+    if (u->front) { REMOVE(u->front); u->front = nullptr; }
+    free(u->bg_pix);   u->bg_pix = nullptr;
+    free(u->back_pix); u->back_pix = nullptr;
+}
+
+IMPLEMENT(UefiPlatform, u32, color, (void *self, u8 r, u8 g, u8 b))
+{
+    UefiPlatform *u = self;
+    return CALL(u->back, color, r, g, b);
+}
+
+IMPLEMENT(UefiPlatform, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
+{
+    UefiPlatform *u = self;
+    CALL(u->back, fill_rect, x, y, w, h, c);
+}
+
+IMPLEMENT(UefiPlatform, void, save_background, (void *self))
+{
+    UefiPlatform *u = self;
+    memcpy(u->bg_pix, u->back_pix, u->bytes);
+}
+
+IMPLEMENT(UefiPlatform, void, load_background, (void *self))
+{
+    UefiPlatform *u = self;
+    memcpy(u->back_pix, u->bg_pix, u->bytes);
+}
+
+IMPLEMENT(UefiPlatform, void, present, (void *self))
+{
+    UefiPlatform *u = self;
+    i32 W = u->base.width, H = u->base.height;
+    for (i32 y = 0; y < H; y++)
+        memcpy((void *)(u->front->fb + (u64)y * u->front->stride),
+               u->back_pix + (u64)y * W, (size_t)W * sizeof(u32));
+}
+
+IMPLEMENT(UefiPlatform, int, poll_key, (void *self))
+{
+    (void)self;
+    return __uefi_poll_key();
+}
+
+IMPLEMENT(UefiPlatform, void, sleep_ms, (void *self, u32 ms))
+{
+    (void)self;
+    __uefi_stall_us((u64)ms * 1000);
+}
+
+IMPLEMENT(UefiPlatform, void, trace, (void *self, const char *msg))
+{
+    (void)self;
+#ifdef _DEBUG
+    puts(msg);
+#else
+    (void)msg;
+#endif
+}
+
+IMPLEMENT(UefiPlatform, void, finish, (void *self, bool reboot))
+{
+    (void)self;
+#ifndef _GEMRUSH_KIOSK
+    if (!reboot)
+    {
+        UefiPlatform__trace(self, "Shutting down...");
+        __uefi_st->RuntimeServices->ResetSystem(EfiResetShutdown, 0, 0, nullptr);
+    }
+    else
+    {
+        UefiPlatform__trace(self, "Restarting...");
+        __uefi_st->RuntimeServices->ResetSystem(EfiResetWarm, 0, 0, nullptr);
+    }
+#else
+    (void)reboot;
+#endif
+}
+
+CONSTRUCTOR(UefiPlatform)
+{
+    SUPER_CTOR(self, Platform);
+
+    self->base.frame_ms = 1000 / 30;
+    self->base.max_sparks = 10;
+    self->base.boot_test = true;
+
+#ifdef _DEBUG
+    self->base.fps_overlay = true;
+#endif
+
+#ifndef _GEMRUSH_KIOSK
+    self->base.can_quit = true;
+    self->base.can_reboot = true;
+    self->base.exit_help = "Q SHUTDOWN   ! REBOOT";
+#ifdef _DEBUG
+    self->base.exit_help_game = "Q SHUTDOWN  ! REBOOT";
+#endif
+#else
+    self->base.can_quit = false;
+    self->base.can_reboot = false;
+#endif
+
+    METHOD_LINK(base, UefiPlatform, init);
+    METHOD_LINK(base, UefiPlatform, close);
+    METHOD_LINK(base, UefiPlatform, color);
+    METHOD_LINK(base, UefiPlatform, fill_rect);
+    METHOD_LINK(base, UefiPlatform, save_background);
+    METHOD_LINK(base, UefiPlatform, load_background);
+    METHOD_LINK(base, UefiPlatform, present);
+    METHOD_LINK(base, UefiPlatform, poll_key);
+    METHOD_LINK(base, UefiPlatform, sleep_ms);
+    METHOD_LINK(base, UefiPlatform, trace);
+    METHOD_LINK(base, UefiPlatform, finish);
+}
+
+DECONSTRUCTOR(UefiPlatform)
+{
+    UefiPlatform__close(self);
+    SUPER_DTOR(self, Platform);
+}

@@ -7,8 +7,8 @@
 #include <dstr.h>
 #include <files.pph>
 #include <sys_uefi.h>
-#include "uefi/display.pph"
-#include "uefi/bgrt.h"
+#include "extra/uefi/display.pph"
+#include "extra/uefi/bgrt.h"
 
 #define BOOT_INI "boot.ini"
 

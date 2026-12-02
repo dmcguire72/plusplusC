@@ -1,0 +1,268 @@
+#include "platform.pph"
+#include <thread.h>
+
+#define GR_WINDOW_TITLE "Gem Rush"
+#define GAME_CLIENT_W 1280
+#define GAME_CLIENT_H 720
+
+#if defined(FPS_30) && defined(FPS_60)
+    _Static_assert(0, "Cannot define FPS_60 when FPS_30 is already defined.");
+#endif
+
+#if defined(FPS_30)
+    #define FRAME_MS (1000 / 30)
+#else
+    #define FRAME_MS (1000 / 60)
+#endif
+
+CLASS_INFO(Win32Platform, Platform);
+
+METHOD_PROTO(Win32Platform, void, close, (void *self));
+
+static Win32Platform *g_self;
+
+static void fatal(const char *msg)
+{
+    MessageBoxA(nullptr, msg, GR_WINDOW_TITLE, MB_OK | MB_ICONERROR);
+}
+
+static void push_key(Win32Platform *w, int k)
+{
+    unsigned next = (w->kq_head + 1) % W32P_KEYQ_SIZE;
+    if (next == w->kq_tail) return;
+    w->keyq[w->kq_head] = k;
+    w->kq_head = next;
+}
+
+static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    Win32Platform *w = g_self;
+
+    switch (msg)
+    {
+    case WM_KEYDOWN:
+        if (!w) break;
+        switch (wp)
+        {
+        case VK_UP:     push_key(w, GR_SCAN_UP    << 16); return 0;
+        case VK_DOWN:   push_key(w, GR_SCAN_DOWN  << 16); return 0;
+        case VK_RIGHT:  push_key(w, GR_SCAN_RIGHT << 16); return 0;
+        case VK_LEFT:   push_key(w, GR_SCAN_LEFT  << 16); return 0;
+        case VK_ESCAPE: push_key(w, GR_SCAN_ESC   << 16); return 0;
+        }
+        break;
+    case WM_CHAR:
+        if (w && (wp == ' ' || wp == '\r' || wp == '\n' || (wp >= 32 && wp < 127)))
+            push_key(w, (int)(wp & 0xFFFF));
+        return 0;
+    case WM_SYSCOMMAND:
+        if ((wp & 0xFFF0) == SC_KEYMENU) return 0;
+        break;
+    case WM_KILLFOCUS:
+        if (w) w->lost_focus = true;
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+    {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        if (w && w->back) display_present(w->back, hdc);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_CLOSE:
+        DestroyWindow(hwnd);
+        return 0;
+    case WM_DESTROY:
+        if (w) w->quit = true;
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+IMPLEMENT(Win32Platform, bool, init, (void *self))
+{
+    Win32Platform *w = self;
+
+    SetProcessDPIAware();
+
+    HDC screen = GetDC(nullptr);
+    int dpi = GetDeviceCaps(screen, LOGPIXELSX);
+    ReleaseDC(nullptr, screen);
+    if (dpi <= 0) dpi = 96;
+
+    RECT work;
+    SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0);
+
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT frame = { 0, 0, 0, 0 };
+    AdjustWindowRect(&frame, style, FALSE);
+    i32 chrome_w = frame.right - frame.left, chrome_h = frame.bottom - frame.top;
+
+    i32 W = GAME_CLIENT_W * dpi / 96, H = GAME_CLIENT_H * dpi / 96;
+    i32 max_w = (work.right - work.left) - chrome_w, max_h = (work.bottom - work.top) - chrome_h;
+    if (W > max_w) { H = H * max_w / W; W = max_w; }
+    if (H > max_h) { W = W * max_h / H; H = max_h; }
+
+    WNDCLASSEXA wc = { 0 };
+    wc.cbSize = sizeof wc;
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = win_proc;
+    wc.hInstance = w->instance;
+    wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+    wc.hIcon = (HICON)LoadImageA(w->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
+    wc.hIconSm = (HICON)LoadImageA(w->instance, MAKEINTRESOURCEA(101), IMAGE_ICON, 16, 16, 0);
+    wc.lpszClassName = "GemRushWindow";
+    if (!RegisterClassExA(&wc)) { fatal("RegisterClassEx failed"); return false; }
+
+    w->hwnd = CreateWindowExA(0, wc.lpszClassName, GR_WINDOW_TITLE, style,
+        work.left + ((work.right - work.left) - (W + chrome_w)) / 2,
+        work.top + ((work.bottom - work.top) - (H + chrome_h)) / 2,
+        W + chrome_w, H + chrome_h, nullptr, nullptr, w->instance, nullptr);
+    if (!w->hwnd) { fatal("CreateWindowEx failed"); return false; }
+
+    w->back = NEW(Display);
+    w->bg = NEW(Display);
+    HDC wdc = GetDC(w->hwnd);
+    bool ok = w->back && w->bg && display_init(w->back, wdc, W, H) && display_init(w->bg, wdc, W, H);
+    ReleaseDC(w->hwnd, wdc);
+    if (!ok)
+    {
+        fatal("could not create GDI back buffers");
+        Win32Platform__close(w);
+        return false;
+    }
+
+    w->base.width = W;
+    w->base.height = H;
+    g_self = w;
+
+    timeBeginPeriod(1);
+    w->period_set = true;
+    return true;
+}
+
+IMPLEMENT(Win32Platform, void, close, (void *self))
+{
+    Win32Platform *w = self;
+
+    if (w->period_set) { timeEndPeriod(1); w->period_set = false; }
+    if (g_self == w) g_self = nullptr;
+    if (w->back) { REMOVE(w->back); w->back = nullptr; }
+    if (w->bg)   { REMOVE(w->bg);   w->bg = nullptr; }
+    if (w->hwnd)
+    {
+        if (IsWindow(w->hwnd)) DestroyWindow(w->hwnd);
+        w->hwnd = nullptr;
+    }
+}
+
+IMPLEMENT(Win32Platform, u32, color, (void *self, u8 r, u8 g, u8 b))
+{
+    Win32Platform *w = self;
+    return CALL(w->back, color, r, g, b);
+}
+
+IMPLEMENT(Win32Platform, void, fill_rect, (void *self, i32 x, i32 y, i32 rw, i32 rh, u32 c))
+{
+    Win32Platform *w = self;
+    CALL(w->back, fill_rect, x, y, rw, rh, c);
+}
+
+IMPLEMENT(Win32Platform, void, save_background, (void *self))
+{
+    Win32Platform *w = self;
+    display_copy(w->bg, w->back);
+}
+
+IMPLEMENT(Win32Platform, void, load_background, (void *self))
+{
+    Win32Platform *w = self;
+    display_copy(w->back, w->bg);
+}
+
+IMPLEMENT(Win32Platform, void, present, (void *self))
+{
+    Win32Platform *w = self;
+
+    if (!w->shown)
+    {
+        ShowWindow(w->hwnd, w->cmd_show);
+        UpdateWindow(w->hwnd);
+        w->shown = true;
+    }
+
+    HDC wdc = GetDC(w->hwnd);
+    display_present(w->back, wdc);
+    ReleaseDC(w->hwnd, wdc);
+}
+
+IMPLEMENT(Win32Platform, int, poll_key, (void *self))
+{
+    Win32Platform *w = self;
+    if (w->kq_tail == w->kq_head) return GR_KEY_NONE;
+    int k = w->keyq[w->kq_tail];
+    w->kq_tail = (w->kq_tail + 1) % W32P_KEYQ_SIZE;
+    return k;
+}
+
+IMPLEMENT(Win32Platform, void, sleep_ms, (void *self, u32 ms))
+{
+    (void)self;
+    thread_sleep_ms(ms);
+}
+
+IMPLEMENT(Win32Platform, bool, pump, (void *self))
+{
+    Win32Platform *w = self;
+    MSG m;
+    while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE))
+    {
+        if (m.message == WM_QUIT) { w->quit = true; continue; }
+        TranslateMessage(&m);
+        DispatchMessageA(&m);
+    }
+    return !w->quit;
+}
+
+IMPLEMENT(Win32Platform, bool, focus_lost, (void *self))
+{
+    Win32Platform *w = self;
+    bool lost = w->lost_focus;
+    w->lost_focus = false;
+    return lost;
+}
+
+CONSTRUCTOR(Win32Platform)
+{
+    SUPER_CTOR(self, Platform);
+
+    self->base.frame_ms = FRAME_MS;
+    self->base.max_sparks = 12;
+    self->base.fps_overlay = true;
+    self->base.exit_help = "Q EXIT";
+    self->base.exit_help_game = "Q QUIT";
+
+    self->instance = nullptr;
+    self->cmd_show = SW_SHOWNORMAL;
+
+    METHOD_LINK(base, Win32Platform, init);
+    METHOD_LINK(base, Win32Platform, close);
+    METHOD_LINK(base, Win32Platform, color);
+    METHOD_LINK(base, Win32Platform, fill_rect);
+    METHOD_LINK(base, Win32Platform, save_background);
+    METHOD_LINK(base, Win32Platform, load_background);
+    METHOD_LINK(base, Win32Platform, present);
+    METHOD_LINK(base, Win32Platform, poll_key);
+    METHOD_LINK(base, Win32Platform, sleep_ms);
+    METHOD_LINK(base, Win32Platform, pump);
+    METHOD_LINK(base, Win32Platform, focus_lost);
+}
+
+DECONSTRUCTOR(Win32Platform)
+{
+    Win32Platform__close(self);
+    SUPER_DTOR(self, Platform);
+}

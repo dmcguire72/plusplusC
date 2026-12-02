@@ -1,0 +1,21 @@
+#ifndef UEFI_PLATFORM_H
+#define UEFI_PLATFORM_H
+
+#include "../../extra/uefi/display.pph"
+#include "../gemrush.pph"
+
+CLASS(UefiPlatform, Platform)
+{
+    BASE(Platform)
+
+    FIELD(Display *, front)
+    FIELD(Display *, back)
+    FIELD(u32 *, back_pix)
+    FIELD(u32 *, bg_pix)
+    FIELD(size_t, bytes)
+    FIELD(bool, console_hidden)
+};
+
+CLASS_EXPORT(UefiPlatform);
+
+#endif /* UEFI_PLATFORM_H */
