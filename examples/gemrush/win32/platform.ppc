@@ -245,7 +245,7 @@ CONSTRUCTOR(Win32Platform)
     SUPER_CTOR(self, Platform);
     Platform *b = AS(Platform, self);
 
-    b->boot_test = FRAME_MS;
+    b->frame_ms = FRAME_MS;
     b->max_sparks = 12;
     b->fps_overlay = true;
     b->exit_help = "Q EXIT";
