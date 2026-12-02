@@ -101,11 +101,28 @@ static size_t    g_peak;
 static lk_qent   g_q[XXC_LEAK_QUARANTINE];
 static size_t    g_qhead, g_qcount, g_qbytes;
 
+
 static void os_err(const char *m, size_t n)
 {
 #if defined(_WIN32)
     DWORD w;
     WriteFile(GetStdHandle(STD_ERROR_HANDLE), m, (DWORD)n, &w, nullptr);
+
+#if defined(_DEBUG) || defined(DEBUG)
+    {
+        char buf[512];
+        while (n > 0)
+        {
+            size_t len = n < sizeof(buf) - 1 ? n : sizeof(buf) - 1;
+            memcpy(buf, m, len);
+            buf[len] = '\0';
+            OutputDebugStringA(buf);
+            m += len;
+            n -= len;
+        }
+    }
+#endif
+
 #else
     while (n > 0)
     {
@@ -117,6 +134,7 @@ static void os_err(const char *m, size_t n)
     }
 #endif
 }
+
 
 typedef struct { char b[512]; size_t n; } lk_out;
 
