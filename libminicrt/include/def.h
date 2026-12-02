@@ -51,10 +51,10 @@
     #define XXC_TRAP() __builtin_trap()
 #endif
 
-#ifdef __UEFI__
-#define XXC_PARK() while (1) (void)0
-#else
+#if defined(THREAD_H)
 #define XXC_PARK() for (;;) thread_sleep_ms(1000);
+#else
+#define XXC_PARK() while (1) (void)0
 #endif
 
 #ifdef __UEFI__
