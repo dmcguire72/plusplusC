@@ -4,10 +4,13 @@
 
 CC = clang
 CFLAGS = --target=x86_64-unknown-windows -std=gnu2x -O2 \
-          -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -mno-red-zone \
-          -U_WIN32 -U_WIN64 -D__UEFI__ -D_CORECRT_BUILD \
-          -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
-          -Wall -Wno-unused-function
+         -ffreestanding -fno-builtin -mno-red-zone \
+         -U_WIN32 -U_WIN64 -D__UEFI__ -D_CORECRT_BUILD \
+         -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
+         -Iexamples -Iexamples/gemrush -Iexamples/gemrush/uefi \
+         -Iexamples/uefi \
+         -Wall -Wno-unused-function
+
 OVMF ?= /usr/share/OVMF
 OVMF_CODE ?= $(firstword $(wildcard $(OVMF)/OVMF_CODE_4M.fd $(OVMF)/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/qemu/OVMF_CODE.fd))
 OVMF_VARS ?= $(firstword $(wildcard $(OVMF)/OVMF_VARS_4M.fd $(OVMF)/OVMF_VARS.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd /usr/share/edk2/x64/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/qemu/OVMF_VARS.fd))

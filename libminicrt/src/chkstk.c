@@ -2,7 +2,7 @@
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 
-#if defined(__x86_64__) && (defined(_WIN32) || defined(XXC_PE_TARGET))
+#if defined(__x86_64__) && (defined(__UEFI__) || defined(_WIN32) || defined(XXC_PE_TARGET))
 
 __asm__(
     ".text\n"
@@ -31,7 +31,7 @@ __asm__(
     "    ret\n"
 );
 
-#elif defined(__i386__) && (defined(_WIN32) || defined(XXC_PE_TARGET))
+#elif defined(__i386__) && (defined(__UEFI__) || defined(_WIN32) || defined(XXC_PE_TARGET))
 
 __asm__(
     ".text\n"
