@@ -3,30 +3,30 @@
 # Licensed under the MIT License
 
 CC = clang
-CFLAGS = --target=x86_64-unknown-windows -std=gnu2x -O2 \
+
+DEBUG ?= 0
+ifeq ($(DEBUG),1)
+CONFIG_CFLAGS = -D_DEBUG -O0 -g
+else
+CONFIG_CFLAGS = -DNDEBUG -O2
+endif
+
+ADDITIONAL_CFLAGS ?=
+
+CFLAGS = --target=x86_64-unknown-windows -std=gnu2x $(CONFIG_CFLAGS) \
          -ffreestanding -fno-builtin -mno-red-zone \
          -U_WIN32 -U_WIN64 -D__UEFI__ -D_CORECRT_BUILD \
          -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
          -Iexamples -Iexamples/gemrush -Iexamples/gemrush/uefi \
          -Iexamples/uefi \
-         -Wall -Wno-unused-function
+         -Wall -Wno-unused-function $(ADDITIONAL_CFLAGS)
 
 OVMF ?= /usr/share/OVMF
 OVMF_CODE ?= $(firstword $(wildcard $(OVMF)/OVMF_CODE_4M.fd $(OVMF)/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/qemu/OVMF_CODE.fd))
 OVMF_VARS ?= $(firstword $(wildcard $(OVMF)/OVMF_VARS_4M.fd $(OVMF)/OVMF_VARS.fd /usr/share/edk2/x64/OVMF_VARS.4m.fd /usr/share/edk2/x64/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/qemu/OVMF_VARS.fd))
 
 APP ?= uefi-demo
-
-KERNEL ?= vmlinuz
-INITRD ?= initrd.img
-LINUX_SIZE_MB ?= 128
 QEMU_FLAGS ?=
-
-KERNEL_DST ?= vmlinuz
-INITRD_DST ?= initrd.img
-KBASE ?= initrd=\\initrd.img quiet splash vt.global_cursor_default=0 fbcon=nodefer
-KFLAGS ?=
-BOOT_INI = out/boot.ini
 
 CRT_SRCS = str mem dstr iarr parr map alloc atexit format cio clock path stackprot chkstk
 XXC_SRCS = class stream FileStream FSPath MemoryStream Map argparse app
@@ -54,6 +54,16 @@ APP_EXTRA_OBJS = $(GEMRUSH_OBJS)
 else
 APP_EXTRA_OBJS =
 endif
+
+KERNEL ?= vmlinuz
+INITRD ?= initrd.img
+LINUX_SIZE_MB ?= 128
+
+KERNEL_DST ?= vmlinuz
+INITRD_DST ?= initrd.img
+KBASE ?= initrd=\\initrd.img quiet splash vt.global_cursor_default=0 fbcon=nodefer
+KFLAGS ?=
+BOOT_INI = out/boot.ini
 
 all: out/disk.img
 
