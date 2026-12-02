@@ -1,3 +1,11 @@
+if (WIN32 AND (MSVC OR CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"))
+    foreach(_xxc_lang C CXX)
+        string(REGEX REPLACE "[/-]RTC(su|[1su])" "" CMAKE_${_xxc_lang}_FLAGS_DEBUG "${CMAKE_${_xxc_lang}_FLAGS_DEBUG}")
+        string(REGEX REPLACE "[/-]RTC(su|[1su])" "" CMAKE_${_xxc_lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${_xxc_lang}_FLAGS_RELWITHDEBINFO}")
+        string(STRIP "${CMAKE_${_xxc_lang}_FLAGS_DEBUG}" CMAKE_${_xxc_lang}_FLAGS_DEBUG)
+    endforeach()
+endif()
+
 function(xxc_freestanding_compile_options target visibility)
     if (WIN32)
         if (MSVC)
@@ -9,11 +17,6 @@ function(xxc_freestanding_compile_options target visibility)
                 /d2CastGuard-
                 /Zl
             )
-
-            foreach(lang C CXX)
-                string(REGEX REPLACE "/RTC(su|[1su])" "" CMAKE_${lang}_FLAGS_DEBUG "${CMAKE_${lang}_FLAGS_DEBUG}")
-                set(CMAKE_${lang}_FLAGS_DEBUG "${CMAKE_${lang}_FLAGS_DEBUG}" PARENT_SCOPE)
-            endforeach()
         elseif (CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
             target_compile_options(${target} ${visibility}
                 -O3
