@@ -1,9 +1,9 @@
 #ifndef WIN32_PLATFORM_H
 #define WIN32_PLATFORM_H
 
-#include "../../extra/win32/winapi.h"
-#include "../../extra/win32/display.pph"
-#include "../engine/gemrush.pph"
+#include "../../../extra/win32/winapi.h"
+#include "../../../extra/win32/display.pph"
+#include "../platform-base.pph"
 
 #define W32P_KEYQ_SIZE 64
 

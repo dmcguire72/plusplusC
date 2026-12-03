@@ -1,5 +1,5 @@
 #if defined(__UEFI__)
-#include "gemrush/uefi/platform.pph"
+#include "gemrush/gr.h"
 
 int program(parr_t csArgs)
 {
@@ -12,7 +12,7 @@ int program(parr_t csArgs)
     return gemrush_run(iPlat);
 }
 #elif defined(_WIN32)
-#include "gemrush/win32/platform.pph"
+#include "gemrush/gr.h"
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {

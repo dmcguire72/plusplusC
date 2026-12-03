@@ -48,6 +48,7 @@ endif
 
 GEMRUSH_OBJS = out/gemrush.o \
                out/gemrush_platform.o \
+			   out/gemrush_platform_uefi.o \
 			   out/gemrush_entity.o \
 			   out/gemrush_entity_player.o \
 			   out/gemrush_entity_gem.o \
@@ -93,7 +94,10 @@ out/uefi_%.o: examples/uefi/%.ppc | out
 out/gemrush.o: examples/gemrush/engine/gemrush.ppc | out
 	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
 
-out/gemrush_platform.o: examples/gemrush/uefi/platform.ppc | out
+out/gemrush_platform.o: examples/gemrush/platform/platform-base.ppc | out 
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_platform_uefi.o: examples/gemrush/platform/uefi/platform.ppc | out
 	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_entity.o: examples/gemrush/engine/entities/Entity.ppc | out

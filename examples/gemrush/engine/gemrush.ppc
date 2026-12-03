@@ -7,7 +7,9 @@
 #include <mem.h>
 #include <clock.h>
 #include <parr.h>
+
 #include "gemrush.pph"
+#include "../platform/platform-base.pph"
 
 #include "entities/Entity.pph"
 #include "entities/Player.pph"
@@ -272,15 +274,19 @@ static void test_step(Game *g, i32 dt)
     i32 t = g->test_ms;
 
     g->tp[0]->invuln_ms = 0;
-    g->tp[1]->invuln_ms = 1600 - (t % 1600);
+    g->tp[1]->invuln_ms = 1600 - ((t + 800) % 1600);
 
-    AS(Entity, g->tg[0])->age = 0;
-    AS(Entity, g->tg[1])->age = (u32)(t % g->tg[1]->life_ms);
+    AS(Entity, g->tg[0])->age =
+        (u32)(t % g->tg[0]->life_ms);
+    AS(Entity, g->tg[1])->age =
+        (u32)(t % g->tg[1]->life_ms);
 
-    AS(Entity, g->tb[0])->age = 0;
-    AS(Entity, g->tb[1])->age = (u32)(t % g->tb[1]->life_ms);
+    AS(Entity, g->tb[0])->age =
+        (u32)(t % g->tb[0]->life_ms);
+    AS(Entity, g->tb[1])->age =
+        (u32)(t % g->tb[1]->life_ms);
 
-    AS(Entity, g->ts[0])->age = 0;
+    AS(Entity, g->ts[0])->age = (u32)t;
     AS(Entity, g->ts[1])->age = (u32)t;
 
     Entity *b = AS(Entity, g->ts[1]);
@@ -483,7 +489,8 @@ enum
     TT_ROW_MS     = 900,
     TT_TYPE_DELAY = 200,
     TT_CHAR_MS    = 45,
-    TT_DEMO0      = 3600
+    TT_DEMO0      = 3600,
+    TT_GLOW_OFFSET = 180
 };
 
 static void set_title(Game *g)
@@ -852,6 +859,13 @@ static void draw_title(Game *g, Platform *d)
             if (on < 0) break;
 
             i32 rcy = ry + i * rowh + rowh / 2;
+
+            if (i == 0)
+                AS(Entity, g->att_g)->age = (u32)on;
+            else if (i == 1)
+                AS(Entity, g->att_gb)->age =
+                    (u32)(on + TT_GLOW_OFFSET);
+
             draw_ent_at(ic[i], d, bx + slot / 2, rcy, isz[i]);
 
             i32 n = on > TT_TYPE_DELAY
@@ -1127,7 +1141,6 @@ static void render(Game *g)
     }
 }
 
-
 static void build_background(Game *g)
 {
     Platform *p = g->p;
@@ -1146,37 +1159,6 @@ static void build_background(Game *g)
 
     CALL(p, save_background);
 }
-
-IMPLEMENT(Platform, bool, pump, (void *self)) { (void)self; return true; }
-IMPLEMENT(Platform, bool, focus_lost, (void *self)) { (void)self; return false; }
-IMPLEMENT(Platform, void, trace, (void *self, const char *msg)) { (void)self; (void)msg; }
-IMPLEMENT(Platform, void, finish, (void *self, bool reboot)) { (void)self; (void)reboot; }
-
-CONSTRUCTOR(Platform)
-{
-    self->frame_ms = 1000 / 30;
-    self->max_sparks = 10;
-    self->boot_test = false;
-    self->fps_overlay = false;
-    self->can_quit = true;
-    self->can_reboot = false;
-    self->exit_help = "";
-    self->exit_help_game = "";
-    self->width = self->height = 0;
-
-    self->load_high_score_callback = nullptr;
-    self->load_high_score_context = nullptr;
-    self->gameover_callback = nullptr;
-    self->gameover_context = nullptr;
-
-    METHOD_LINK(Platform, pump);
-    METHOD_LINK(Platform, focus_lost);
-    METHOD_LINK(Platform, trace);
-    METHOD_LINK(Platform, finish);
-}
-DECONSTRUCTOR(Platform) { (void)self; }
-
-CLASS_INFO_ROOT(Platform);
 
 static bool platform_ready(const Platform *p)
 {

@@ -1,0 +1,34 @@
+#include <class.pph>
+#include "platform-base.pph"
+
+CLASS_INFO_ROOT(Platform);
+
+IMPLEMENT(Platform, bool, pump, (void *self)) { (void)self; return true; }
+IMPLEMENT(Platform, bool, focus_lost, (void *self)) { (void)self; return false; }
+IMPLEMENT(Platform, void, trace, (void *self, const char *msg)) { (void)self; (void)msg; }
+IMPLEMENT(Platform, void, finish, (void *self, bool reboot)) { (void)self; (void)reboot; }
+
+CONSTRUCTOR(Platform)
+{
+    self->frame_ms = 1000 / 30;
+    self->max_sparks = 10;
+    self->boot_test = false;
+    self->fps_overlay = false;
+    self->can_quit = true;
+    self->can_reboot = false;
+    self->exit_help = "";
+    self->exit_help_game = "";
+    self->width = self->height = 0;
+
+    self->load_high_score_callback = nullptr;
+    self->load_high_score_context = nullptr;
+    self->gameover_callback = nullptr;
+    self->gameover_context = nullptr;
+
+    METHOD_LINK(Platform, pump);
+    METHOD_LINK(Platform, focus_lost);
+    METHOD_LINK(Platform, trace);
+    METHOD_LINK(Platform, finish);
+}
+DECONSTRUCTOR(Platform) { (void)self; }
+

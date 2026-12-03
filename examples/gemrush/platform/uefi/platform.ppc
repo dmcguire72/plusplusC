@@ -6,6 +6,8 @@
 #include <cio.h>
 #include <alloc.h>
 #include <mem.h>
+#include <files.pph>
+#include <fs.pph>
 
 CLASS_INFO(UefiPlatform, Platform);
 
@@ -63,6 +65,57 @@ static void present_diff(volatile u32 *fb, u32 stride, const u32 *back, u32 *sho
             x = last + 1;
         }
     }
+}
+
+static i64 uefi_load_high_score(void *context)
+{
+    (void)context;
+
+    Stream *stream = fopen_str("\\high.dat", "rb");
+    i64 score = 0;
+
+    if (stream)
+    {
+        i64 read = CALL(stream, read, &score, sizeof(score));
+        CALL(stream, close);
+        REMOVE(stream);
+
+        if (read != sizeof(score))
+            score = 0;
+    }
+
+    return score > 0 ? score : 0;
+}
+
+static void uefi_save_gameover_score(void *context, i64 score)
+{
+    (void)context;
+
+    i64 previous = uefi_load_high_score(nullptr);
+    if (score <= previous)
+        return;
+
+    FSPath *path = fs_path_cs("\\high.dat");
+
+    Stream *stream = fopen(path, "wb");
+    if (!stream) 
+    {
+        REMOVE(path);
+        return;
+    }
+
+    i64 written = CALL(stream, write, &score, sizeof(score));
+    CALL(stream, close);
+    REMOVE(stream);
+
+    if (written != sizeof(score))
+    {
+        if (path)
+        {
+            CALL(path, remove);
+        }
+    }
+    REMOVE(path);
 }
 
 METHOD_PROTO(UefiPlatform, void, close, (void *self));
@@ -249,6 +302,12 @@ CONSTRUCTOR(UefiPlatform)
     b->can_quit = false;
     b->can_reboot = false;
 #endif
+
+    b->load_high_score_context = nullptr;
+    b->load_high_score_callback = uefi_load_high_score;
+
+    b->gameover_context = nullptr;
+    b->gameover_callback = uefi_save_gameover_score;
 
     METHOD_LINK(base, UefiPlatform, init);
     METHOD_LINK(base, UefiPlatform, close);

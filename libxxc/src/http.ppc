@@ -2,6 +2,10 @@
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 
+#ifdef NDEBUG
+#define XXC_NO_RTTI_CHECKED_CAST
+#endif
+#include "class.pph"
 #include "http_internal.h"
 
 int http__fail_code(const HTTPConnection *c)

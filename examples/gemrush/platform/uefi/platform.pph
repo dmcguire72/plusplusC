@@ -1,8 +1,8 @@
 #ifndef UEFI_PLATFORM_H
 #define UEFI_PLATFORM_H
 
-#include "../../extra/uefi/display.pph"
-#include "../engine/gemrush.pph"
+#include "../../../extra/uefi/display.pph"
+#include "../platform-base.pph"
 
 CLASS(UefiPlatform, Platform)
 {

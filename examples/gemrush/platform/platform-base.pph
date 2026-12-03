@@ -1,0 +1,44 @@
+#include "../engine/pub-defines.h"
+
+#include <class.pph>
+#include <def.h>
+
+#ifndef PLATFORM_BASE_H
+#define PLATFORM_BASE_H
+
+CLASS(Platform)
+{
+    FIELD(i32, frame_ms)
+    FIELD(i32, max_sparks)
+    FIELD(bool, boot_test)
+    FIELD(bool, fps_overlay)
+    FIELD(bool, can_quit)
+    FIELD(bool, can_reboot)
+    FIELD(const char *, exit_help)
+    FIELD(const char *, exit_help_game)
+    FIELD(i32, width)
+    FIELD(i32, height)
+
+    FIELD(LoadHighScoreCallback, load_high_score_callback)
+    FIELD(void *, load_high_score_context)
+    FIELD(GameOverCallback, gameover_callback)
+    FIELD(void *, gameover_context)
+
+    METHOD(bool, init, (void *self))
+    METHOD(void, close, (void *self))
+    METHOD(u32,  color, (void *self, u8 r, u8 g, u8 b))
+    METHOD(void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
+    METHOD(void, save_background, (void *self))
+    METHOD(void, load_background, (void *self))
+    METHOD(void, present, (void *self))
+    METHOD(int,  poll_key, (void *self))
+    METHOD(void, sleep_ms, (void *self, u32 ms))
+    METHOD(bool, pump, (void *self))
+    METHOD(bool, focus_lost, (void *self))
+    METHOD(void, trace, (void *self, const char *msg))
+    METHOD(void, finish, (void *self, bool reboot))
+};
+
+CLASS_EXPORT(Platform);
+
+#endif /* PLATFORM_BASE_H */
