@@ -6,8 +6,17 @@
 #include <thread.h>
 #include <clock.h>
 #include <def.h>
+#include <fs.pph>
+#include <files.pph>
 
 #define GR_WINDOW_TITLE "Gem Rush"
+#define GR_WINDOW_STYLE WS_OVERLAPPEDWINDOW
+
+#ifdef GR_SMOOTH_SCALE
+    #define GR_SCALE_SMOOTH true
+#else
+    #define GR_SCALE_SMOOTH false
+#endif
 #define GAME_CLIENT_W 1280
 #define GAME_CLIENT_H 720
 
@@ -41,16 +50,192 @@ static void push_key(Win32Platform *w, int k)
     w->kq_head = next;
 }
 
+static i64 win32_load_high_score(void *context)
+{
+    (void)context;
+
+    Stream *stream = fopen_str("high.dat", "rb");
+    i64 score = 0;
+
+    if (stream)
+    {
+        i64 read = CALL(stream, read, &score, sizeof(score));
+        CALL(stream, close);
+        REMOVE(stream);
+
+        if (read != sizeof(score))
+            score = 0;
+    }
+
+    return score > 0 ? score : 0;
+}
+
+static void win32_save_gameover_score(void *context, i64 score)
+{
+    (void)context;
+
+    i64 previous = win32_load_high_score(nullptr);
+    if (score <= previous)
+        return;
+
+    FSPath *path = fs_path_cs("high.dat");
+
+    Stream *stream = fopen(path, "wb");
+    if (!stream) 
+    {
+        REMOVE(path);
+        return;
+    }
+
+    i64 written = CALL(stream, write, &score, sizeof(score));
+    CALL(stream, close);
+    REMOVE(stream);
+
+    if (written != sizeof(score))
+    {
+        if (path)
+        {
+            CALL(path, remove);
+        }
+    }
+    REMOVE(path);
+}
+
+static void aspect_adjust(RECT *r, WPARAM edge, int chrome_w, int chrome_h, int W, int H)
+{
+    int cw = (r->right - r->left) - chrome_w;
+    int ch = (r->bottom - r->top) - chrome_h;
+    if (cw < 1) cw = 1;
+    if (ch < 1) ch = 1;
+
+    switch (edge)
+    {
+    case WMSZ_LEFT:
+    case WMSZ_RIGHT:
+        r->bottom = r->top + (int)((long long)cw * H / W) + chrome_h;
+        break;
+    case WMSZ_TOP:
+    case WMSZ_BOTTOM:
+        r->right = r->left + (int)((long long)ch * W / H) + chrome_w;
+        break;
+    case WMSZ_TOPLEFT:
+    case WMSZ_TOPRIGHT:
+        r->top = r->bottom - (int)((long long)cw * H / W) - chrome_h;
+        break;
+    case WMSZ_BOTTOMLEFT:
+    case WMSZ_BOTTOMRIGHT:
+        r->bottom = r->top + (int)((long long)cw * H / W) + chrome_h;
+        break;
+    }
+}
+
+static void chrome_size(HWND hwnd, int *cw, int *ch)
+{
+    RECT nc = { 0, 0, 0, 0 };
+    AdjustWindowRectEx(&nc, (DWORD)GetWindowLongA(hwnd, GWL_STYLE), FALSE,
+                       (DWORD)GetWindowLongA(hwnd, GWL_EXSTYLE));
+    *cw = nc.right - nc.left;
+    *ch = nc.bottom - nc.top;
+}
+
+static void blit_to_window(Win32Platform *w, HWND hwnd, HDC dc, bool force_bars)
+{
+    RECT cr;
+    if (!GetClientRect(hwnd, &cr)) return;
+    display_present_fit(w->back, dc, cr.right - cr.left, cr.bottom - cr.top,
+                        force_bars || w->bars_dirty, GR_SCALE_SMOOTH);
+    w->bars_dirty = false;
+}
+
+static void toggle_fullscreen(Win32Platform *w)
+{
+    HWND hwnd = w->hwnd;
+
+    if (!w->fullscreen)
+    {
+        MONITORINFO mi = { 0 };
+        mi.cbSize = sizeof mi;
+        w->saved_place.length = sizeof w->saved_place;
+
+        if (!GetWindowPlacement(hwnd, &w->saved_place)) return;
+        if (!GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
+
+        w->saved_style = (DWORD)GetWindowLongA(hwnd, GWL_STYLE);
+        SetWindowLongA(hwnd, GWL_STYLE, (LONG)((w->saved_style & ~(DWORD)WS_OVERLAPPEDWINDOW) | WS_POPUP));
+        SetWindowPos(hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+                     mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top,
+                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        w->fullscreen = true;
+    }
+    else
+    {
+        SetWindowLongA(hwnd, GWL_STYLE, (LONG)w->saved_style);
+        SetWindowPlacement(hwnd, &w->saved_place);
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+        w->fullscreen = false;
+    }
+    w->bars_dirty = true;
+}
+
 static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     Win32Platform *w = g_self;
 
     switch (msg)
     {
+    case WM_SYSKEYDOWN:
+        if (w && wp == VK_RETURN && (lp & (1 << 29)))
+        {
+            if (!(lp & (1 << 30))) toggle_fullscreen(w);
+            return 0;
+        }
+        break;
+    case WM_SYSCHAR:
+        if (wp == '\r') return 0;
+        break;
+    case WM_GETMINMAXINFO:
+    {
+        MINMAXINFO *mm = (MINMAXINFO *)lp;
+        int cw, ch;
+        chrome_size(hwnd, &cw, &ch);
+        if (w && w->back)
+        {
+            mm->ptMinTrackSize.x = w->base.width / 3 + cw;
+            mm->ptMinTrackSize.y = w->base.height / 3 + ch;
+        }
+
+        mm->ptMaxTrackSize.x = GetSystemMetrics(SM_CXVIRTUALSCREEN) + cw;
+        mm->ptMaxTrackSize.y = GetSystemMetrics(SM_CYVIRTUALSCREEN) + ch;
+        return 0;
+    }
+    case WM_SIZING:
+        if (w && w->back && !w->fullscreen)
+        {
+            int cw, ch;
+            chrome_size(hwnd, &cw, &ch);
+            aspect_adjust((RECT *)lp, wp, cw, ch, w->base.width, w->base.height);
+            return TRUE;
+        }
+        break;
+    case WM_SIZE:
+        if (w) w->bars_dirty = true;
+        break;
+    case WM_SETCURSOR:
+        if (w && w->fullscreen && LOWORD(lp) == HTCLIENT)
+        {
+            SetCursor(nullptr);
+            return TRUE;
+        }
+        break;
     case WM_KEYDOWN:
         if (!w) break;
         switch (wp)
         {
+        case VK_F11:
+            if (!(lp & (1 << 30))) toggle_fullscreen(w);
+            return 0;
         case VK_UP:     push_key(w, GR_SCAN_UP    << 16); return 0;
         case VK_DOWN:   push_key(w, GR_SCAN_DOWN  << 16); return 0;
         case VK_RIGHT:  push_key(w, GR_SCAN_RIGHT << 16); return 0;
@@ -74,7 +259,7 @@ static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hwnd, &ps);
-        if (w && w->back) display_present(w->back, hdc);
+        if (w && w->back) blit_to_window(w, hwnd, hdc, true);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -150,7 +335,7 @@ IMPLEMENT(Win32Platform, bool, init, (void *self))
     RECT work;
     SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0);
 
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    DWORD style = GR_WINDOW_STYLE;
     RECT frame = { 0, 0, 0, 0 };
     AdjustWindowRect(&frame, style, FALSE);
     i32 chrome_w = frame.right - frame.left, chrome_h = frame.bottom - frame.top;
@@ -250,7 +435,7 @@ IMPLEMENT(Win32Platform, void, present, (void *self))
     }
 
     HDC wdc = GetDC(this->hwnd);
-    display_present(this->back, wdc);
+    blit_to_window(this, this->hwnd, wdc, false);
     ReleaseDC(this->hwnd, wdc);
 
     vsync_wait(this);
@@ -305,6 +490,12 @@ CONSTRUCTOR(Win32Platform)
 
     self->instance = nullptr;
     self->cmd_show = SW_SHOWNORMAL;
+
+    b->load_high_score_context = nullptr;
+    b->load_high_score_callback = win32_load_high_score;
+
+    b->gameover_context = nullptr;
+    b->gameover_callback = win32_save_gameover_score;
 
     METHOD_LINK(base, Win32Platform, init);
     METHOD_LINK(base, Win32Platform, close);

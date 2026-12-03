@@ -1,0 +1,13 @@
+#ifndef FIREBALL_H
+#define FIREBALL_H
+
+#include <class.pph>
+#include "Entity.pph"
+
+CLASS(Fireball, Entity)
+{
+    BASE(Entity)
+};
+CLASS_EXPORT(Fireball);
+
+#endif /* FIREBALL_H */

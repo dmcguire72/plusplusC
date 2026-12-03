@@ -5,6 +5,9 @@
 
 #define GR_KEY_NONE (-1)
 
+typedef i64 (*LoadHighScoreCallback)(void *context);
+typedef void (*GameOverCallback)(void *context, i64 score);
+
 enum
 {
     GR_SCAN_UP    = 1,
@@ -26,6 +29,11 @@ CLASS(Platform)
     FIELD(const char *, exit_help_game)
     FIELD(i32, width)
     FIELD(i32, height)
+
+    FIELD(LoadHighScoreCallback, load_high_score_callback)
+    FIELD(void *, load_high_score_context)
+    FIELD(GameOverCallback, gameover_callback)
+    FIELD(void *, gameover_context)
 
     METHOD(bool, init, (void *self))
     METHOD(void, close, (void *self))

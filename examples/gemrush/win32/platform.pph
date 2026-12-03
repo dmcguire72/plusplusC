@@ -3,7 +3,7 @@
 
 #include "../../extra/win32/winapi.h"
 #include "../../extra/win32/display.pph"
-#include "../gemrush.pph"
+#include "../engine/gemrush.pph"
 
 #define W32P_KEYQ_SIZE 64
 
@@ -27,6 +27,11 @@ CLASS(Win32Platform, Platform)
     FIELD(w32p_dwm_flush_fn, dwm_flush)
     FIELD(int, vsync_div)
     FIELD(int, refresh_hz)
+
+    FIELD(bool, fullscreen)
+    FIELD(bool, bars_dirty)
+    FIELD(DWORD, saved_style)
+    FIELD(WINDOWPLACEMENT, saved_place)
 
     FIELD(int, keyq[W32P_KEYQ_SIZE])
     FIELD(unsigned, kq_head)

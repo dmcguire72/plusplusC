@@ -26,6 +26,10 @@ bool display_init(Display *d, HDC ref, i32 w, i32 h);
 void display_copy(Display *dst, const Display *src);
 void display_present(const Display *src, HDC dst);
 
+void display_fit_rect(i32 sw, i32 sh, i32 cw, i32 ch, i32 *x, i32 *y, i32 *w, i32 *h);
+
+void display_present_fit(const Display *src, HDC dst, i32 cw, i32 ch, bool paint_bars, bool smooth);
+
 METHOD_PROTO(Display, u32, color, (void *self, u8 r, u8 g, u8 b));
 METHOD_PROTO(Display, void, put, (void *self, i32 x, i32 y, u32 c));
 METHOD_PROTO(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c));

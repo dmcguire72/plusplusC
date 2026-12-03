@@ -1,0 +1,14 @@
+#ifndef PLAYER_H
+#define PLAYER_H
+
+#include <class.pph>
+#include "Entity.pph"
+
+CLASS(Player, Entity)
+{
+    BASE(Entity)
+    FIELD(i32, invuln_ms)
+};
+CLASS_EXPORT(Player);
+
+#endif /* PLAYER_H */

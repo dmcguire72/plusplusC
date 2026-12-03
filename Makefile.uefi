@@ -47,7 +47,12 @@ GEMRUSH_CFLAGS =
 endif
 
 GEMRUSH_OBJS = out/gemrush.o \
-               out/gemrush_platform.o
+               out/gemrush_platform.o \
+			   out/gemrush_entity.o \
+			   out/gemrush_entity_player.o \
+			   out/gemrush_entity_gem.o \
+			   out/gemrush_entity_goldbar.o \
+			   out/gemrush_entity_fireball.o
 
 ifeq ($(APP),game-demo)
 APP_EXTRA_OBJS = $(GEMRUSH_OBJS)
@@ -85,10 +90,25 @@ out/app_%.o: examples/%.ppc | out
 out/uefi_%.o: examples/uefi/%.ppc | out
 	$(CC) $(CFLAGS) -x c -c $< -o $@
 
-out/gemrush.o: examples/gemrush/gemrush.ppc | out
+out/gemrush.o: examples/gemrush/engine/gemrush.ppc | out
 	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_platform.o: examples/gemrush/uefi/platform.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_entity.o: examples/gemrush/engine/entities/Entity.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_entity_player.o: examples/gemrush/engine/entities/Player.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_entity_gem.o: examples/gemrush/engine/entities/Gem.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_entity_goldbar.o: examples/gemrush/engine/entities/GoldBar.ppc | out
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+
+out/gemrush_entity_fireball.o: examples/gemrush/engine/entities/Fireball.ppc | out
 	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
 
 out/uefi_display.o: examples/extra/uefi/display.ppc | out

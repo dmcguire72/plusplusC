@@ -1,0 +1,23 @@
+#ifndef ENTITY_H
+#define ENTITY_H
+
+#include <class.pph>
+#include "../gemrush.pph"
+
+CLASS(Entity)
+{
+    FIELD(i32, x)
+    FIELD(i32, y)
+    FIELD(i32, vx)
+    FIELD(i32, vy)
+    FIELD(i32, w)
+    FIELD(i32, h)
+    FIELD(u32, age)
+
+    METHOD(void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
+    METHOD(void, draw,   (void *self, Platform *d))
+};
+
+CLASS_EXPORT(Entity);
+
+#endif /* ENTITY_H */

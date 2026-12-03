@@ -1,0 +1,14 @@
+#ifndef GOLD_BAR_H
+#define GOLD_BAR_H
+
+#include <class.pph>
+#include "Entity.pph"
+
+CLASS(GoldBar, Entity)
+{
+    BASE(Entity)
+    FIELD(u32, life_ms)
+};
+CLASS_EXPORT(GoldBar);
+
+#endif /* GOLD_BAR_H */

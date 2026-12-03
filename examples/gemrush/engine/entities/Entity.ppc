@@ -1,0 +1,23 @@
+#include "Entity.pph"
+
+CLASS_INFO_ROOT(Entity);
+
+IMPLEMENT(Entity, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
+{
+    Entity *e = self;
+    (void)W; (void)H; (void)top;
+    e->age += (u32)dt_ms;
+    e->x += (i32)(((i64)e->vx * dt_ms) / 1000);
+    e->y += (i32)(((i64)e->vy * dt_ms) / 1000);
+}
+IMPLEMENT(Entity, void, draw, (void *self, Platform *d)) { (void)self; (void)d; }
+
+CONSTRUCTOR(Entity)
+{
+    self->x = self->y = self->vx = self->vy = 0;
+    self->w = self->h = 0;
+    self->age = 0;
+    METHOD_LINK(Entity, update);
+    METHOD_LINK(Entity, draw);
+}
+DECONSTRUCTOR(Entity) { (void)self; }

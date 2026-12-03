@@ -1,0 +1,33 @@
+#include "Gem.pph"
+#include "../defines.h"
+#include <def.h>
+#include "../palette.inl"
+
+CLASS_INFO(Gem, Entity);
+
+IMPLEMENT(Gem, void, draw, (void *self, Platform *d))
+{
+    Gem *g = self;
+    Entity *e = AS(Entity, g);
+    i32 r = e->w / 2;
+    i32 left = (i32)g->life_ms - (i32)e->age;
+    if (left < 1200) r = r * (left > 0 ? left : 0) / 1200;
+    if (r < 2) return;
+    i32 cx = ex(e) + e->w / 2, cy = ey(e) + e->h / 2;
+    u32 pulse = (u32)((isin((i32)e->age / 3) + 1000) * 120 / 2000);
+    u32 col = palette_color_lift(d, PAL_GEM, 0, pulse, pulse);
+    for (i32 dy = -r; dy <= r; dy++)
+    {
+        i32 hw = r - (dy < 0 ? -dy : dy);
+        CALL(d, fill_rect, cx - hw, cy + dy, 2 * hw + 1, 1, col);
+    }
+    u32 shine = palette_color(d, PAL_WHITE);
+    CALL(d, fill_rect, cx - r / 4, cy - r / 2, r / 4 + 1, r / 4 + 1, shine);
+}
+CONSTRUCTOR(Gem)
+{
+    SUPER_CTOR(self, Entity);
+    self->life_ms = 9000;
+    METHOD_LINK(base, Gem, draw);
+}
+DECONSTRUCTOR(Gem) { SUPER_DTOR(self, Entity); }

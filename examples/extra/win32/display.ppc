@@ -32,6 +32,59 @@ void display_present(const Display *src, HDC dst)
     BitBlt(dst, 0, 0, (int)src->width, (int)src->height, src->dc, 0, 0, SRCCOPY);
 }
 
+void display_fit_rect(i32 sw, i32 sh, i32 cw, i32 ch, i32 *x, i32 *y, i32 *w, i32 *h)
+{
+    i32 dw, dh;
+    if ((long long)cw * sh <= (long long)ch * sw)
+    {
+        dw = cw;
+        dh = (i32)((long long)cw * sh / sw);
+    }
+    else
+    {
+        dh = ch;
+        dw = (i32)((long long)ch * sw / sh);
+    }
+    if (dw < 1) dw = 1;
+    if (dh < 1) dh = 1;
+    *x = (cw - dw) / 2;
+    *y = (ch - dh) / 2;
+    *w = dw;
+    *h = dh;
+}
+
+void display_present_fit(const Display *src, HDC dst, i32 cw, i32 ch, bool paint_bars, bool smooth)
+{
+    i32 sw = (i32)src->width, sh = (i32)src->height;
+    if (cw <= 0 || ch <= 0 || sw <= 0 || sh <= 0) return;
+
+    i32 dx, dy, dw, dh;
+    display_fit_rect(sw, sh, cw, ch, &dx, &dy, &dw, &dh);
+
+    if (paint_bars && (dx > 0 || dy > 0))
+    {
+        HGDIOBJ black = GetStockObject(BLACK_BRUSH);
+        RECT top    = { 0, 0, cw, dy };
+        RECT bottom = { 0, dy + dh, cw, ch };
+        RECT left   = { 0, dy, dx, dy + dh };
+        RECT right  = { dx + dw, dy, cw, dy + dh };
+        FillRect(dst, &top, (HBRUSH)black);
+        FillRect(dst, &bottom, (HBRUSH)black);
+        FillRect(dst, &left, (HBRUSH)black);
+        FillRect(dst, &right, (HBRUSH)black);
+    }
+
+    if (dw == sw && dh == sh)
+    {
+        BitBlt(dst, dx, dy, sw, sh, src->dc, 0, 0, SRCCOPY);
+        return;
+    }
+
+    SetStretchBltMode(dst, smooth ? HALFTONE : COLORONCOLOR);
+    if (smooth) SetBrushOrgEx(dst, 0, 0, nullptr);
+    StretchBlt(dst, dx, dy, dw, dh, src->dc, 0, 0, sw, sh, SRCCOPY);
+}
+
 IMPLEMENT(Display, u32, color, (void *self, u8 r, u8 g, u8 b))
 {
     (void)self;

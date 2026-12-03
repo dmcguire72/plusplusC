@@ -206,10 +206,9 @@ IMPLEMENT(UefiPlatform, void, trace, (void *self, const char *msg))
 
 IMPLEMENT(UefiPlatform, void, finish, (void *self, bool reboot))
 {
-    (void)self;
+#ifndef _GEMRUSH_KIOSK
     UefiPlatform *this = self;
     Platform *base = AS(Platform, this);
-#ifndef _GEMRUSH_KIOSK
     if (!reboot)
     {
         CALL(base, trace, "Shutting down...");
@@ -221,6 +220,7 @@ IMPLEMENT(UefiPlatform, void, finish, (void *self, bool reboot))
         __uefi_poweroff(XXC_EFI_RESET_WARM);
     }
 #else
+    (void)self;
     (void)reboot;
 #endif
 }

@@ -1,0 +1,14 @@
+#ifndef GEM_H
+#define GEM_H
+
+#include <class.pph>
+#include "Entity.pph"
+
+CLASS(Gem, Entity)
+{
+    BASE(Entity)
+    FIELD(u32, life_ms)
+};
+CLASS_EXPORT(Gem);
+
+#endif /* GEM_H */

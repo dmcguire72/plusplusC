@@ -1,0 +1,38 @@
+#include "Player.pph"
+#include "../defines.h"
+#include <def.h>
+#include "../palette.inl"
+
+CLASS_INFO(Player, Entity);
+
+IMPLEMENT(Player, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
+{
+    Player *p = self;
+    Entity *e = AS(Entity, p);
+    e->age += (u32)dt_ms;
+    if (p->invuln_ms > 0) p->invuln_ms -= dt_ms;
+    e->x += (i32)(((i64)e->vx * dt_ms) / 1000);
+    e->y += (i32)(((i64)e->vy * dt_ms) / 1000);
+    if (ex(e) < 0)             e->x = 0;
+    if (ex(e) + e->w > W)      e->x = (W - e->w) << FP;
+    if (ey(e) < top)           e->y = top << FP;
+    if (ey(e) + e->h > H)      e->y = (H - e->h) << FP;
+}
+IMPLEMENT(Player, void, draw, (void *self, Platform *d))
+{
+    Player *p = self;
+    Entity *e = AS(Entity, p);
+    if (p->invuln_ms > 0 && ((p->invuln_ms / 90) & 1)) return;
+    i32 x = ex(e), y = ey(e), in = e->w / 5;
+    u32 edge = palette_color(d, PAL_PLAYER_EDGE), core = palette_color(d, PAL_PLAYER_CORE);
+    CALL(d, fill_rect, x, y, e->w, e->h, edge);
+    CALL(d, fill_rect, x + in, y + in, e->w - 2 * in, e->h - 2 * in, core);
+}
+CONSTRUCTOR(Player)
+{
+    SUPER_CTOR(self, Entity);
+    self->invuln_ms = 0;
+    METHOD_LINK(base, Player, update);
+    METHOD_LINK(base, Player, draw);
+}
+DECONSTRUCTOR(Player) { SUPER_DTOR(self, Entity); }

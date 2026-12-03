@@ -1,0 +1,45 @@
+#include "GoldBar.pph"
+#include "../defines.h"
+#include <def.h>
+#include "../palette.inl"
+
+CLASS_INFO(GoldBar, Entity);
+
+IMPLEMENT(GoldBar, void, draw, (void *self, Platform *d))
+{
+    GoldBar *g = self;
+    Entity *e = AS(Entity, g);
+    i32 r = e->w / 2;
+    i32 left = (i32)g->life_ms - (i32)e->age;
+    if (left < 1200) r = r * (left > 0 ? left : 0) / 1200;
+    if (r < 2) return;
+
+    i32 cx = ex(e) + e->w / 2, cy = ey(e) + e->h / 2;
+    i32 half_h = r * 3 / 5;
+    if (half_h < 2) half_h = 2;
+
+    u32 pulse = (u32)((isin((i32)e->age / 3) + 1000) * 120 / 2000);
+    u32 col = palette_color_lift(d, PAL_GOLD_BAR, 0, pulse, pulse);
+    u32 edge = palette_color(d, PAL_GOLD);
+    u32 shine = palette_color(d, PAL_WHITE);
+
+    CALL(d, fill_rect, cx - r + r / 6, cy + half_h - 1,
+         2 * r - r / 3, 2, edge);
+
+    for (i32 dy = -half_h; dy <= half_h; dy++)
+    {
+        i32 taper = dy == -half_h || dy == half_h ? r / 5 : 0;
+        i32 hw = r - taper;
+        CALL(d, fill_rect, cx - hw, cy + dy, 2 * hw + 1, 1, col);
+    }
+
+    CALL(d, fill_rect, cx - r * 3 / 4, cy - half_h,
+         r * 3 / 2, r / 5 + 1, shine);
+}
+CONSTRUCTOR(GoldBar)
+{
+    SUPER_CTOR(self, Entity);
+    self->life_ms = 9000;
+    METHOD_LINK(base, GoldBar, draw);
+}
+DECONSTRUCTOR(GoldBar) { SUPER_DTOR(self, Entity); }
