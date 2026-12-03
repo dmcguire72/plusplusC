@@ -35,5 +35,6 @@ METHOD_PROTO(FSPath, bool, touch, (void *self));
 METHOD_PROTO(FSPath, dstr_t, data, (void *self));
 
 FSPath *fs_path(dstr_t path);
+FSPath *fs_path_cs(const char *path);
 
 #endif /* FS_PATH_H */
