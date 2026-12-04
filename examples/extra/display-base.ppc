@@ -1,0 +1,43 @@
+#include "display-base.pph"
+
+CLASS_INFO_ROOT(Display);
+
+IMPLEMENT(Display, u32, color, (void *self, u8 r, u8 g, u8 b))
+{
+    (void)self;
+    return ((u32)r << 16) | ((u32)g << 8) | (u32)b;
+}
+
+IMPLEMENT(Display, void, put, (void *self, i32 x, i32 y, u32 c))
+{
+    (void)self;
+    (void)x;
+    (void)y;
+    (void)c;
+}
+
+IMPLEMENT(Display, void, fill_rect,
+    (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
+{
+    (void)self;
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    (void)c;
+}
+
+CONSTRUCTOR(Display)
+{
+    self->width = 0;
+    self->height = 0;
+
+    METHOD_LINK(Display, color);
+    METHOD_LINK(Display, put);
+    METHOD_LINK(Display, fill_rect);
+}
+
+DECONSTRUCTOR(Display)
+{
+    (void)self;
+}

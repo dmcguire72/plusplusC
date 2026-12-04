@@ -2,8 +2,9 @@
 #define BGRT_H
 
 #include <sys_uefi.h>
-#include "display.pph"
-#include "bmp.h"
+#include <mem.h>
+#include "../display-base.pph"
+#include "../bmp.h"
 
 #pragma pack(push, 1)
 typedef struct {
@@ -76,13 +77,14 @@ static inline void draw_bgrt_logo(Display *disp)
     if (bgrt && (bgrt->Status & 1) && bgrt->ImageType == 0 && bgrt->ImageAddress)
     {
         bmp_file_header_t *bmp = (bmp_file_header_t *)bgrt->ImageAddress;
-        
+
         if (bmp->bfType == 0x4D42)
         {
             draw_bitmap(disp, (const u8 *)bgrt->ImageAddress, bmp->bfSize, 
                         bgrt->ImageOffsetX, bgrt->ImageOffsetY);
         }
     }
+
 }
 
 #endif

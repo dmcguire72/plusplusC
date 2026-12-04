@@ -178,11 +178,12 @@ int program(parr_t csArgs)
     kern_li->LoadOptions     = g_cmdline;
     kern_li->LoadOptionsSize = (UINT32)((n + 1) * sizeof(CHAR16));
 
-    SCOPED_NEW(Display, disp);
-    if (display_init(disp))
+    SCOPED_NEW(UefiDisplay, udisp);
+    Display *disp = AS(Display, udisp);
+    if (udisp && disp && display_init(udisp))
     {
         u32 black = CALL(disp, color, 0, 0, 0);
-        CALL(disp, fill_rect, 0, 0, disp->width, disp->height, black);
+        CALL(disp, fill_rect, 0, 0, (i32)disp->width, (i32)disp->height, black);
         draw_bgrt_logo(disp);
     }
 

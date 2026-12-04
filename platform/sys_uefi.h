@@ -40,6 +40,7 @@ u64    __uefi_unix_time(void);
 bool   __uefi_fb_enable_wc(u64 base, u64 size);
 
 void   __uefi_halt(int status) XXC_NORETURN;
+void   __uefi_halt_msg(const char *msg) XXC_NORETURN;
 
 typedef enum {
     XXC_EFI_RESET_COLD, // EfiResetCold
@@ -47,6 +48,10 @@ typedef enum {
     XXC_EFI_RESET_SHUTDOWN, // EfiResetShutdown
     // EfiResetPlatformSpecific, not implemented
 } xxc_efi_poweroff_t;
+
+XXC_STATIC_ASSERT((int)XXC_EFI_RESET_COLD == (int)EfiResetCold, "XXC_EFI_RESET_COLD is not EfiResetCold");
+XXC_STATIC_ASSERT((int)XXC_EFI_RESET_WARM == (int)EfiResetWarm, "XXC_EFI_RESET_WARM is not EfiResetWarm");
+XXC_STATIC_ASSERT((int)XXC_EFI_RESET_SHUTDOWN == (int)EfiResetShutdown, "XXC_EFI_RESET_SHUTDOWN is not EfiResetShutdown");
 
 void   __uefi_poweroff(xxc_efi_poweroff_t type) XXC_NORETURN;
 

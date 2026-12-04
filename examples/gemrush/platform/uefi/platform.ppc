@@ -1,6 +1,3 @@
-#ifdef NDEBUG
-#define XXC_NO_RTTI_CHECKED_CAST // for performance
-#endif
 #include <class.pph>
 #include "platform.pph"
 #include <cio.h>
@@ -125,8 +122,9 @@ IMPLEMENT(UefiPlatform, bool, init, (void *self))
     UefiPlatform *this = self;
     Platform *base = AS(Platform, this);
 
-    this->front = NEW(Display);
-    if (!this->front || !display_init(this->front))
+    this->front = AS(Display, NEW(UefiDisplay));
+    UefiDisplay *front = AS(UefiDisplay, this->front);
+    if (!front || !display_init(front))
     {
 #ifdef _DEBUG
         fputs("no usable GOP framebuffer\n", SIOERR);
@@ -141,8 +139,9 @@ IMPLEMENT(UefiPlatform, bool, init, (void *self))
     this->back_pix = malloc(this->bytes);
     this->shown_pix = malloc(this->bytes);
     this->shown_valid = false;
-    this->back = NEW(Display);
-    if (!this->bg_pix || !this->back_pix || !this->back)
+    this->back = AS(Display, NEW(UefiDisplay));
+    UefiDisplay *back = AS(UefiDisplay, this->back);
+    if (!this->bg_pix || !this->back_pix || !back)
     {
 #ifdef _DEBUG
         fputs("out of memory for back buffers\n", SIOERR);
@@ -151,11 +150,11 @@ IMPLEMENT(UefiPlatform, bool, init, (void *self))
         return false;
     }
 
-    this->back->fb = (volatile u32 *)this->back_pix;
+    back->fb = (volatile u32 *)this->back_pix;
     this->back->width = this->front->width;
     this->back->height = this->front->height;
-    this->back->stride = this->front->width;
-    this->back->bgr = this->front->bgr;
+    back->stride = this->front->width;
+    back->bgr = front->bgr;
 
     base->width = W;
     base->height = H;
@@ -214,17 +213,21 @@ IMPLEMENT(UefiPlatform, void, present, (void *self))
 {
     UefiPlatform *this = self;
     Platform *base = AS(Platform, this);
+    UefiDisplay *front = AS(UefiDisplay, this->front);
     i32 W = base->width, H = base->height;
+
+    if (!front)
+        return;
 
     if (this->shown_pix && this->shown_valid)
     {
-        present_diff(this->front->fb, this->front->stride, this->back_pix, this->shown_pix, W, H);
+        present_diff(front->fb, front->stride, this->back_pix, this->shown_pix, W, H);
         present_flush();
         return;
     }
 
     for (i32 y = 0; y < H; y++)
-        present_fb_write(this->front->fb + (u64)y * this->front->stride,
+        present_fb_write(front->fb + (u64)y * front->stride,
                          this->back_pix + (u64)y * W, (size_t)W);
 
     if (this->shown_pix)

@@ -1,6 +1,3 @@
-#if defined(NDEBUG)
-#define XXC_NO_RTTI_CHECKED_CAST // for performance
-#endif
 #include <class.pph>
 #include <cio.h>
 #include <alloc.h>
@@ -813,7 +810,7 @@ static void draw_title(Game *g, Platform *d)
     static const char *rows[4] =
     {
         "GEM - 10 PTS",
-        "GOLDBAR - 20 PTS",
+        "GOLD BAR - 20 PTS",
         "FIREBALL",
         "YOU"
     };
@@ -1035,7 +1032,7 @@ static void step(Game *g, i32 dt)
         {
             g->score += 20;
             g->gold_bars_taken++;
-            if (g->gold_bars_taken % 5 == 0) spawn_spark(g);
+            if (g->gold_bars_taken % 2 == 0) spawn_spark(g);
             spawn_gold_bar(g, i);
         }
         else if (e->age >= gold_bar->life_ms)

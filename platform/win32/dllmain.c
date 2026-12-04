@@ -2,17 +2,7 @@
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 
-#if defined(_MSC_VER) && !defined(__clang__)
-#include <windows.h>
-#else
-#pragma push_macro("va_start")
-#undef va_start
-#define va_start vastart_guard
-#include <windows.h>
-#undef va_start
-#pragma pop_macro("va_start")
-#endif
-
+#include <winapi.h>
 #include <pe_initfini.h>
 
 extern void __xxc_ssp_init(void);
@@ -29,6 +19,8 @@ static BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
     (void)reserved;
     return TRUE;
 }
+#else
+extern BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved);
 #endif
 
 #if defined(__MINGW32__)

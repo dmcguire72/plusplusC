@@ -12,7 +12,4 @@
 #pragma pop_macro("va_start")
 #endif
 
-/* WIN32_LEAN_AND_MEAN leaves these headers we need out */
-#include <mmsystem.h>
-
 #endif /* WIN32_WINAPI_H */

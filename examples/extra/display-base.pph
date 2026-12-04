@@ -1,0 +1,18 @@
+#ifndef DISPLAY_H
+#define DISPLAY_H
+
+#include <class.pph>
+
+CLASS(Display)
+{
+    FIELD(u32, width)
+    FIELD(u32, height)
+
+    METHOD(u32,  color,     (void *self, u8 r, u8 g, u8 b))
+    METHOD(void, put,       (void *self, i32 x, i32 y, u32 c))
+    METHOD(void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
+};
+
+CLASS_EXPORT(Display);
+
+#endif

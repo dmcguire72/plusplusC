@@ -3,20 +3,32 @@
 // Licensed under the MIT License
 
 #include "../sys_uefi.h"
+#include <parr.h>
+
+typedef struct SizedString {
+    const char *data;
+    size_t size;
+} SizedString;
+
+static SizedString EfiResetTypeTitle[3] = {
+    {"poweroff with EfiResetCold failed!\n", 35},
+    {"poweroff with EfiResetWarm failed!\n", 35},
+    {"poweroff with EfiResetShutdown failed!\n", 39}
+};
 
 void __uefi_poweroff(xxc_efi_poweroff_t type) // matches EfiResetType enum in UEFI spec (see uefi.h)
 {
     __uefi_st->RuntimeServices->ResetSystem((EFI_RESET_TYPE)type, EFI_SUCCESS, 0, nullptr);
-
+    __uefi_write(EfiResetTypeTitle[type].data, EfiResetTypeTitle[type].size, 1);
     __uefi_halt(-1);
 }
 
-static void __uefi_halt(int status)
+void __uefi_halt(int status)
 {
     if (status != 0)
     {
-        char msg[] = "\nprogram exited with non-zero status\n";
-        __uefi_write(msg, sizeof(msg) - 1, 1);
+        char msg[37] = "\nprogram exited with non-zero status\n";
+        __uefi_write(msg, sizeof(msg), 1);
     }
     for (;;) __asm__ volatile("hlt");
 }

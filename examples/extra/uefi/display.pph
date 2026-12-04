@@ -3,27 +3,23 @@
 
 #include <class.pph>
 #include <sys_uefi.h>
+#include "../display-base.pph"
 
-CLASS(Display)
+CLASS(UefiDisplay, Display)
 {
+    BASE(Display)
     FIELD(volatile u32 *, fb)
-    FIELD(u32, width)
-    FIELD(u32, height)
     FIELD(u32, stride)
     FIELD(bool, bgr)
     FIELD(bool, wc)
-
-    METHOD(u32,  color,     (void *self, u8 r, u8 g, u8 b))
-    METHOD(void, put,       (void *self, i32 x, i32 y, u32 c))
-    METHOD(void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
 };
 
-CLASS_EXPORT(Display);
+CLASS_EXPORT(UefiDisplay);
 
-bool display_init(Display *d);
+bool display_init(UefiDisplay *d);
 
-METHOD_PROTO(Display, u32, color, (void *self, u8 r, u8 g, u8 b));
-METHOD_PROTO(Display, void, put, (void *self, i32 x, i32 y, u32 c));
-METHOD_PROTO(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c));
+METHOD_PROTO(UefiDisplay, u32, color, (void *self, u8 r, u8 g, u8 b));
+METHOD_PROTO(UefiDisplay, void, put, (void *self, i32 x, i32 y, u32 c));
+METHOD_PROTO(UefiDisplay, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c));
 
 #endif /* UEFI_DISPLAY_H */

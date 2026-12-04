@@ -7,8 +7,10 @@ CC = clang
 DEBUG ?= 0
 ifeq ($(DEBUG),1)
 CONFIG_CFLAGS = -D_DEBUG -O0 -g
+GEMRUSH_CONF_CFLAGS =
 else
 CONFIG_CFLAGS = -DNDEBUG -O2
+GEMRUSH_CONF_CFLAGS = -DXXC_NO_RTTI_CHECKED_CAST
 endif
 
 ADDITIONAL_CFLAGS ?=
@@ -36,7 +38,7 @@ CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) \
            $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
            $(addprefix out/uefi_,$(PLAT_SRCS:=.o))
 
-DISPLAY_OBJ = out/uefi_display.o
+DISPLAY_OBJ = out/uefi_display.o out/display_base.o
 
 GEMRUSH_KIOSK ?= 0
 
@@ -92,28 +94,31 @@ out/uefi_%.o: examples/uefi/%.ppc | out
 	$(CC) $(CFLAGS) -x c -c $< -o $@
 
 out/gemrush.o: examples/gemrush/engine/gemrush.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_platform.o: examples/gemrush/platform/platform-base.ppc | out 
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_platform_uefi.o: examples/gemrush/platform/uefi/platform.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_entity.o: examples/gemrush/engine/entities/Entity.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_entity_player.o: examples/gemrush/engine/entities/Player.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_entity_gem.o: examples/gemrush/engine/entities/Gem.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_entity_goldbar.o: examples/gemrush/engine/entities/GoldBar.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
 
 out/gemrush_entity_fireball.o: examples/gemrush/engine/entities/Fireball.ppc | out
-	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) -x c -c $< -o $@
+	$(CC) $(CFLAGS) $(GEMRUSH_CFLAGS) $(GEMRUSH_CONF_CFLAGS) -x c -c $< -o $@
+
+out/display_base.o: examples/extra/display-base.ppc | out
+	$(CC) $(CFLAGS) -x c -c $< -o $@
 
 out/uefi_display.o: examples/extra/uefi/display.ppc | out
 	$(CC) $(CFLAGS) -x c -c $< -o $@
@@ -145,15 +150,6 @@ run: out/disk.img
 
 test: out/uefi-test.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/uefi-test.EFI out/disk.img
-	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found"; exit 1; }
-	cp $(OVMF_VARS) out/vars.fd
-	qemu-system-x86_64 -machine q35 -m 64 -vga std \
-	  -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-	  -drive if=pflash,format=raw,file=out/vars.fd \
-	  -drive format=raw,file=out/disk.img $(QEMU_FLAGS)
-
-bmp: out/uefi-bmp.EFI scripts/mkimage.sh
-	sh scripts/mkimage.sh out/uefi-bmp.EFI out/disk.img
 	@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found"; exit 1; }
 	cp $(OVMF_VARS) out/vars.fd
 	qemu-system-x86_64 -machine q35 -m 64 -vga std \
@@ -193,4 +189,4 @@ linux: out/uefi-linux.EFI scripts/mkimage.sh
 clean:
 	rm -rf out
 
-.PHONY: all run test bmp game linux iso clean
+.PHONY: all run test game linux iso clean

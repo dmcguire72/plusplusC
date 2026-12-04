@@ -1,11 +1,15 @@
 #include "display.pph"
 
-CLASS_INFO_ROOT(Display);
+CLASS_INFO(Win32GDIDisplay, Display);
 
-bool display_init(Display *d, HDC ref, i32 w, i32 h)
+bool display_init(Win32GDIDisplay *d, HDC ref, i32 w, i32 h)
 {
+    if (!d)
+        return false;
+
     d->dc = CreateCompatibleDC(ref);
-    if (!d->dc) return false;
+    if (!d->dc)
+        return false;
 
     d->bmp = CreateCompatibleBitmap(ref, w, h);
     if (!d->bmp)
@@ -16,62 +20,89 @@ bool display_init(Display *d, HDC ref, i32 w, i32 h)
     }
 
     d->old_bmp = SelectObject(d->dc, d->bmp);
-    d->width = (u32)w;
-    d->height = (u32)h;
+    d->base.width = (u32)w;
+    d->base.height = (u32)h;
     d->last_valid = false;
+    d->last_color = 0;
     return true;
 }
 
-void display_copy(Display *dst, const Display *src)
+void display_copy(Win32GDIDisplay *dst, const Win32GDIDisplay *src)
 {
-    BitBlt(dst->dc, 0, 0, (int)src->width, (int)src->height, src->dc, 0, 0, SRCCOPY);
+    BitBlt(dst->dc, 0, 0,
+           (int)src->base.width, (int)src->base.height,
+           src->dc, 0, 0, SRCCOPY);
 }
 
-void display_present(const Display *src, HDC dst)
+void display_present(const Win32GDIDisplay *src, HDC dst)
 {
-    BitBlt(dst, 0, 0, (int)src->width, (int)src->height, src->dc, 0, 0, SRCCOPY);
+    BitBlt(dst, 0, 0,
+           (int)src->base.width, (int)src->base.height,
+           src->dc, 0, 0, SRCCOPY);
 }
 
-void display_fit_rect(i32 sw, i32 sh, i32 cw, i32 ch, i32 *x, i32 *y, i32 *w, i32 *h)
+void display_fit_rect(i32 sw, i32 sh, i32 cw, i32 ch,
+                      i32 *x, i32 *y, i32 *w, i32 *h)
 {
     i32 dw, dh;
-    if ((long long)cw * sh <= (long long)ch * sw)
+
+    if ((i64)cw * sh <= (i64)ch * sw)
     {
         dw = cw;
-        dh = (i32)((long long)cw * sh / sw);
+        dh = (i32)((i64)cw * sh / sw);
     }
     else
     {
         dh = ch;
-        dw = (i32)((long long)ch * sw / sh);
+        dw = (i32)((i64)dh * sw / sh);
     }
+
     if (dw < 1) dw = 1;
     if (dh < 1) dh = 1;
+
     *x = (cw - dw) / 2;
     *y = (ch - dh) / 2;
     *w = dw;
     *h = dh;
 }
 
-void display_present_fit(const Display *src, HDC dst, i32 cw, i32 ch, bool paint_bars, bool smooth)
+void display_present_fit(const Win32GDIDisplay *src, HDC dst,
+                         i32 cw, i32 ch, bool paint_bars, bool smooth)
 {
-    i32 sw = (i32)src->width, sh = (i32)src->height;
-    if (cw <= 0 || ch <= 0 || sw <= 0 || sh <= 0) return;
+    i32 sw = (i32)src->base.width;
+    i32 sh = (i32)src->base.height;
+
+    if (cw <= 0 || ch <= 0 || sw <= 0 || sh <= 0)
+        return;
 
     i32 dx, dy, dw, dh;
     display_fit_rect(sw, sh, cw, ch, &dx, &dy, &dw, &dh);
 
-    if (paint_bars && (dx > 0 || dy > 0))
+    if (paint_bars)
     {
-        HGDIOBJ black = GetStockObject(BLACK_BRUSH);
-        RECT top    = { 0, 0, cw, dy };
-        RECT bottom = { 0, dy + dh, cw, ch };
-        RECT left   = { 0, dy, dx, dy + dh };
-        RECT right  = { dx + dw, dy, cw, dy + dh };
-        FillRect(dst, &top, (HBRUSH)black);
-        FillRect(dst, &bottom, (HBRUSH)black);
-        FillRect(dst, &left, (HBRUSH)black);
-        FillRect(dst, &right, (HBRUSH)black);
+        if (dx > 0)
+        {
+            RECT left = { 0, dy, dx, dy + dh };
+            FillRect(dst, &left, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        }
+
+        if (dx + dw < cw)
+        {
+            RECT right = { dx + dw, dy, cw, dy + dh };
+            FillRect(dst, &right, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        }
+
+        if (dy > 0)
+        {
+            RECT top = { 0, 0, cw, dy };
+            FillRect(dst, &top, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        }
+
+        if (dy + dh < ch)
+        {
+            RECT bottom = { 0, dy + dh, cw, ch };
+            FillRect(dst, &bottom, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        }
     }
 
     if (dw == sw && dh == sh)
@@ -81,25 +112,27 @@ void display_present_fit(const Display *src, HDC dst, i32 cw, i32 ch, bool paint
     }
 
     SetStretchBltMode(dst, smooth ? HALFTONE : COLORONCOLOR);
-    if (smooth) SetBrushOrgEx(dst, 0, 0, nullptr);
-    StretchBlt(dst, dx, dy, dw, dh, src->dc, 0, 0, sw, sh, SRCCOPY);
+    if (smooth)
+        SetBrushOrgEx(dst, 0, 0, nullptr);
+    StretchBlt(dst, dx, dy, dw, dh,
+               src->dc, 0, 0, sw, sh, SRCCOPY);
 }
 
-IMPLEMENT(Display, u32, color, (void *self, u8 r, u8 g, u8 b))
+IMPLEMENT(Win32GDIDisplay, u32, color, (void *self, u8 r, u8 g, u8 b))
 {
     (void)self;
     return (u32)RGB(r, g, b);
 }
 
-IMPLEMENT(Display, void, put, (void *self, i32 x, i32 y, u32 c))
+IMPLEMENT(Win32GDIDisplay, void, put, (void *self, i32 x, i32 y, u32 c))
 {
-    Display *d = self;
+    Win32GDIDisplay *d = self;
     SetPixelV(d->dc, x, y, (COLORREF)c);
 }
 
-IMPLEMENT(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
+IMPLEMENT(Win32GDIDisplay, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32 c))
 {
-    Display *d = self;
+    Win32GDIDisplay *d = self;
     if (w <= 0 || h <= 0) return;
 
     if (!d->last_valid || d->last_color != c)
@@ -113,20 +146,20 @@ IMPLEMENT(Display, void, fill_rect, (void *self, i32 x, i32 y, i32 w, i32 h, u32
     ExtTextOutA(d->dc, 0, 0, ETO_OPAQUE, &r, nullptr, 0, nullptr);
 }
 
-CONSTRUCTOR(Display)
+CONSTRUCTOR(Win32GDIDisplay)
 {
+    SUPER_CTOR(self, Display);
     self->dc = nullptr;
     self->bmp = nullptr;
     self->old_bmp = nullptr;
-    self->width = self->height = 0;
     self->last_color = 0;
     self->last_valid = false;
-    METHOD_LINK(Display, color);
-    METHOD_LINK(Display, put);
-    METHOD_LINK(Display, fill_rect);
+    METHOD_LINK(base, Win32GDIDisplay, color);
+    METHOD_LINK(base, Win32GDIDisplay, put);
+    METHOD_LINK(base, Win32GDIDisplay, fill_rect);
 }
 
-DECONSTRUCTOR(Display)
+DECONSTRUCTOR(Win32GDIDisplay)
 {
     if (self->dc)
     {
@@ -134,4 +167,5 @@ DECONSTRUCTOR(Display)
         DeleteObject(self->bmp);
         DeleteDC(self->dc);
     }
+    SUPER_DTOR(self, Display);
 }

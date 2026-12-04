@@ -1,0 +1,160 @@
+#include <class.pph>
+#include <cio.h>
+#include <def.h>
+
+#if defined(__UEFI__)
+#include "extra/uefi/display.pph"
+#elif defined(_WIN32)
+#include "extra/win32/display.pph"
+#else
+#error "Unsupported platform"
+#endif
+
+#include "extra/bmp.h"
+
+static const u8 g_bmp[] = {
+#embed "bmp-demo.bmp"
+};
+
+static bool draw_scene(Display *disp)
+{
+    u32 bg = CALL(disp, color, 20, 25, 35);
+    CALL(disp, fill_rect, 0, 0, (i32)disp->width, (i32)disp->height, bg);
+
+    const bmp_info_header_t *info = (const bmp_info_header_t *)(g_bmp + sizeof(bmp_file_header_t));
+    i32 bmp_w = info->biWidth;
+    i32 bmp_h = info->biHeight > 0 ? info->biHeight : -info->biHeight;
+
+    i32 center_x = ((i32)disp->width - bmp_w) / 2;
+    i32 center_y = ((i32)disp->height - bmp_h) / 2;
+
+    if (!draw_bitmap(disp, g_bmp, sizeof(g_bmp), center_x, center_y))
+    {
+        printf("Failed to draw bitmap\n");
+        return false;
+    }
+
+    return true;
+}
+
+#if defined(__UEFI__)
+
+int program(parr_t csArgs)
+{
+    (void)csArgs;
+
+    EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
+    con->ClearScreen(con);
+
+    UefiDisplay *udisp = NEW(UefiDisplay);
+    Display *disp = AS(Display, udisp);
+    if (!udisp || !disp || !display_init(udisp))
+    {
+        if (udisp) REMOVE(udisp);
+        fputs("Failed to initialize GOP framebuffer\n", SIOERR);
+        return 1;
+    }
+
+    bool ok = draw_scene(disp);
+    REMOVE(udisp);
+    return ok ? 0 : 1;
+}
+
+#elif defined(_WIN32)
+
+static Win32GDIDisplay *g_disp = nullptr;
+
+static LRESULT CALLBACK bmp_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg)
+    {
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+    {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT cr;
+        if (g_disp && GetClientRect(hwnd, &cr))
+            display_present_fit(g_disp, hdc, cr.right - cr.left, cr.bottom - cr.top, true, true);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_KEYDOWN:
+        if (wp == VK_ESCAPE)
+        {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        break;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+{
+    (void)hPrevInstance;
+    (void)lpCmdLine;
+
+    const i32 W = 1280;
+    const i32 H = 720;
+    const DWORD style = WS_OVERLAPPEDWINDOW;
+
+    WNDCLASSEXA wc = { 0 };
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = bmp_wnd_proc;
+    wc.hInstance = hInstance;
+    wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+    wc.lpszClassName = "BmpDemoWindow";
+    if (!RegisterClassExA(&wc))
+        return 1;
+
+    RECT wr = { 0, 0, W, H };
+    AdjustWindowRect(&wr, style, FALSE);
+
+    HWND hwnd = CreateWindowExA(0, wc.lpszClassName, "BMP Demo", style,
+        CW_USEDEFAULT, CW_USEDEFAULT, wr.right - wr.left, wr.bottom - wr.top,
+        nullptr, nullptr, hInstance, nullptr);
+    if (!hwnd)
+        return 1;
+
+    Win32GDIDisplay *wdisp = NEW(Win32GDIDisplay);
+    Display *disp = AS(Display, wdisp);
+    if (!wdisp || !disp)
+    {
+        if (wdisp) REMOVE(wdisp);
+        DestroyWindow(hwnd);
+        return 1;
+    }
+
+    HDC wdc = GetDC(hwnd);
+    bool ok = display_init(wdisp, wdc, W, H);
+    ReleaseDC(hwnd, wdc);
+    if (!ok || !draw_scene(disp))
+    {
+        REMOVE(wdisp);
+        DestroyWindow(hwnd);
+        return 1;
+    }
+
+    g_disp = wdisp;
+    ShowWindow(hwnd, nCmdShow);
+    UpdateWindow(hwnd);
+
+    MSG msg;
+    while (GetMessageA(&msg, nullptr, 0, 0) > 0)
+    {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+
+    g_disp = nullptr;
+    REMOVE(wdisp);
+    return 0;
+}
+
+#endif

@@ -1,7 +1,8 @@
 #ifndef WIN32_PLATFORM_H
 #define WIN32_PLATFORM_H
 
-#include "../../../extra/win32/winapi.h"
+#include <winapi.h>
+#include <mmsystem.h>
 #include "../../../extra/win32/display.pph"
 #include "../platform-base.pph"
 

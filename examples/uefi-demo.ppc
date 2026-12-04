@@ -105,8 +105,9 @@ int program(parr_t csArgs)
     EFI_SIMPLE_TEXT_OUTPUT *con = __uefi_st->ConOut;
     con->ClearScreen(con);
 
-    SCOPED_NEW(Display, disp);
-    if (!display_init(disp))
+    SCOPED_NEW(UefiDisplay, udisp);
+    Display *disp = AS(Display, udisp);
+    if (!udisp || !disp || !display_init(udisp))
     {
         fputs("no usable GOP framebuffer\n", SIOERR);
         return 1;
@@ -141,7 +142,7 @@ int program(parr_t csArgs)
     dstr_free(&argString);
 
     printf("framebuffer %ux%u, stride %u, %s\n\n",
-           disp->width, disp->height, disp->stride, disp->bgr ? "BGRX" : "RGBX");
+           disp->width, disp->height, udisp->stride, udisp->bgr ? "BGRX" : "RGBX");
     for (size_t i = 0; i < scene.len; i++)
     {
         Shape *s = AS(Shape, scene.data[i]);
