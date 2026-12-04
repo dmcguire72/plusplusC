@@ -6,15 +6,25 @@
 #include <parr.h>
 #include <atexit.h>
 #include <pe_initfini.h>
+#include "seed-rng.h"
 
 extern int  program(parr_t csArgs);
 extern void sio_init(unsigned int out, unsigned int err);
 extern void xxc_io_init(void);
+extern void __xxc_ssp_init_seed(uint64_t hw_seed);
 
 EFI_SYSTEM_TABLE *__uefi_st;
 EFI_HANDLE        __uefi_image;
 
 int _fltused = 0;
+
+XXC_NORETURN static EFI_STATUS efi_main_impl(EFI_HANDLE image, EFI_SYSTEM_TABLE *st);
+XXC_NO_SSP XXC_NORETURN EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
+{
+    __xxc_ssp_init_seed(__uefi_rng_seed(st));
+    efi_main_impl(image, st);
+    __NORETURN__ // GCOV_EXCL_LINE
+}
 
 static const CHAR16 *uefi_get_image_filepath(const EFI_DEVICE_PATH_PROTOCOL *dp)
 {
@@ -51,7 +61,7 @@ static void ucs2_to_ascii(const CHAR16 *src, char *dst, size_t max)
     dst[i] = '\0';
 }
 
-EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
+XXC_NORETURN static EFI_STATUS efi_main_impl(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 {
     __uefi_st    = st;
     __uefi_image = image;

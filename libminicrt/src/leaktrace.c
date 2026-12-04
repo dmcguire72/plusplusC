@@ -240,7 +240,7 @@ static void o_tag(lk_out *o, const char *tag)
 
 static XXC_NORETURN void lk_die(void)
 {
-    __NORETURN__
+    __NORETURN__ // GCOV_EXCL_LINE
 }
 
 #if defined(_WIN32)

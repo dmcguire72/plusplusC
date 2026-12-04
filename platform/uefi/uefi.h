@@ -1028,4 +1028,22 @@ typedef EFI_STATUS (EFIAPI *EFI_IMAGE_ENTRY_POINT)(
 #define EFI_SMBIOS3_TABLE_GUID \
     { 0xf2fd1544, 0x9794, 0x4a2c, { 0x99, 0x2e, 0xe5, 0xbb, 0xcf, 0x20, 0xe3, 0x94 } }
 
+#define EFI_RNG_PROTOCOL_GUID \
+    { 0x3152bca5, 0xeade, 0x433d, { 0x86, 0x2e, 0xc0, 0x1c, 0xdc, 0x29, 0x1f, 0x44 } }
+
+typedef struct EFI_RNG_PROTOCOL EFI_RNG_PROTOCOL;
+struct EFI_RNG_PROTOCOL {
+    EFI_STATUS (EFIAPI *GetInfo)(
+        EFI_RNG_PROTOCOL *This,
+        UINTN *RNGAlgorithmListSize,
+        EFI_GUID *RNGAlgorithmList
+    );
+    EFI_STATUS (EFIAPI *GetRNG)(
+        EFI_RNG_PROTOCOL *This,
+        EFI_GUID *RNGAlgorithm,
+        UINTN RNGValueLength,
+        UINT8 *RNGValue
+    );
+};
+
 #endif /* XXC_UEFI_H */

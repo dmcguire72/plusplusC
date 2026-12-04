@@ -227,7 +227,7 @@ long sys_thr_new(xxc_thr_param_t *param)
 void sys_thr_exit(long *state)
 {
     (void)syscall(XXC_SYS_thr_exit, (long)state);
-    __NORETURN__
+    __NORETURN__ // GCOV_EXCL_LINE
 }
 
 void sys_exit_thread(int status)

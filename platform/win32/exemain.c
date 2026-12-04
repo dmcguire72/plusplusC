@@ -39,7 +39,7 @@ XXC_NORETURN void WinMainCRTStartup(void)
 #else
 extern void pluspluscBoot(int argc, char **argv);
 
-XXC_NORETURN void mainCRTStartup(void)
+XXC_NO_SSP XXC_NORETURN void mainCRTStartup(void)
 {
     __xxc_ssp_init();
 

@@ -75,7 +75,7 @@ XXC_NORETURN void exit(int status)
     if (g_exiting)
     {
         __crt_lock_release(&g_atexit_lock);
-        __NORETURN__
+        __NORETURN__ // GCOV_EXCL_LINE
     }
     g_exiting = true;
     __crt_lock_release(&g_atexit_lock);
@@ -110,6 +110,6 @@ XXC_NORETURN void exit(int status)
     ExitProcess((UINT)status);
 #endif
     _exit(status);
-    __NORETURN__
+    __NORETURN__ // GCOV_EXCL_LINE
     /* GCOV_EXCL_STOP */
 }
