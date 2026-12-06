@@ -1,4 +1,7 @@
 #!/bin/sh
+# ++C Runtime Library
+# Licensed under the MIT License
+
 set -e
 
 BUILD=${1:-build-cov}

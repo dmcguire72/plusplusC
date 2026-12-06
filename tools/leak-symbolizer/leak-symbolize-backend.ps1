@@ -1,3 +1,5 @@
+# ++C Runtime Library
+# Licensed under the MIT License
 
 $ErrorActionPreference = 'Stop'
 

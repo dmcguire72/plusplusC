@@ -1,4 +1,6 @@
 #!/bin/sh
+# ++C Runtime Library
+# Licensed under the MIT License
 
 exe=$1
 if [ -z "$exe" ] || [ ! -f "$exe" ]; then

@@ -1,4 +1,3 @@
-
 #!/bin/sh
 # ++C Runtime Library
 # Licensed under the MIT License

@@ -1,6 +1,9 @@
 #!/bin/sh
+# ++C Runtime Library
+# Licensed under the MIT License
 
 set -e
+
 cd "$(dirname "$0")/../.."
 OUT=${TMPDIR:-/tmp}/xxc-printf-fuzz
 mkdir -p "$OUT"
