@@ -39,6 +39,62 @@ u64    __uefi_unix_time(void);
 
 bool   __uefi_fb_enable_wc(u64 base, u64 size);
 
+
+#define XXC_EINTR            4
+#define XXC_EIO              5
+#define XXC_EBADF            9
+#define XXC_EAGAIN          11
+#define XXC_ENOMEM          12
+#define XXC_EACCES          13
+#define XXC_ENODEV          19
+#define XXC_EINVAL          22
+#define XXC_EMFILE          24
+#define XXC_EPIPE           32
+#define XXC_ENOTSOCK        88
+#define XXC_EDESTADDRREQ    89
+#define XXC_EMSGSIZE        90
+#define XXC_EPROTOTYPE      91
+#define XXC_ENOPROTOOPT     92
+#define XXC_EPROTONOSUPPORT 93
+#define XXC_EOPNOTSUPP      95
+#define XXC_EAFNOSUPPORT    97
+#define XXC_EADDRINUSE      98
+#define XXC_EADDRNOTAVAIL   99
+#define XXC_ENETDOWN       100
+#define XXC_ENETUNREACH    101
+#define XXC_ECONNABORTED   103
+#define XXC_ECONNRESET     104
+#define XXC_ENOBUFS        105
+#define XXC_EISCONN        106
+#define XXC_ENOTCONN       107
+#define XXC_ETIMEDOUT      110
+#define XXC_ECONNREFUSED   111
+#define XXC_EHOSTUNREACH   113
+#define XXC_EALREADY       114
+#define XXC_EINPROGRESS    115
+
+bool   __uefi_net_rng_present(void);                              /* newer edk2 needs a stupid RNG before its network stack will start, if this returns false your screwed */
+void   __uefi_net_diag(char *buf, size_t size);                   /* which network layers does this firmware offer? UEFI is stupidly fragmented in this area */
+long   __uefi_net_init(void);                                     /* refcounted */
+void   __uefi_net_cleanup(void);                                  /* last ref closes every open socket */
+int    __uefi_net_iface_count(void);                              /* NICs that expose the TCP4 service binding */
+long   __uefi_net_iface_select(int index);                        /* NIC used by sockets created afterwards */
+bool   __uefi_net_iface_addr(int index, u8 addr[4], u8 mask[4]);  /* false if unknown/unconfigured */
+
+long   __uefi_net_socket(int domain, int type, int protocol);
+long   __uefi_net_bind(int s, const void *addr, unsigned int len);
+long   __uefi_net_listen(int s, int backlog);
+long   __uefi_net_accept(int s, void *addr, unsigned int *len, int flags);
+long   __uefi_net_connect(int s, const void *addr, unsigned int len);
+long   __uefi_net_sendto(int s, const void *buf, size_t n, int flags, const void *addr, unsigned int len);
+long   __uefi_net_recvfrom(int s, void *buf, size_t n, int flags, void *addr, unsigned int *len);
+long   __uefi_net_setsockopt(int s, int level, int name, const void *val, unsigned int len);
+long   __uefi_net_getsockopt(int s, int level, int name, void *val, unsigned int *len);
+long   __uefi_net_getsockname(int s, void *addr, unsigned int *len);
+long   __uefi_net_getpeername(int s, void *addr, unsigned int *len);
+long   __uefi_net_shutdown(int s, int how);
+long   __uefi_net_close(int s);
+
 void   __uefi_halt(int status) XXC_NORETURN;
 void   __uefi_halt_msg(const char *msg) XXC_NORETURN;
 

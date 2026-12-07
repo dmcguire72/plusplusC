@@ -1,0 +1,388 @@
+#include <app.pph>
+#include <ios.pph>
+#include <clock.h>
+#include <cio.h>
+#include <str.h>
+#include <mem.h>
+#include <alloc.h>
+#include <sock.h>
+#include <sys_uefi.h>
+
+#ifndef XXC_ECONNREFUSED
+#define XXC_ECONNREFUSED 111
+#endif
+#ifndef XXC_ENODEV
+#define XXC_ENODEV 19
+#endif
+#ifndef XXC_EPROTONOSUPPORT
+#define XXC_EPROTONOSUPPORT 93
+#endif
+
+#ifndef HOST_IP
+#define HOST_IP "10.0.2.2"
+#endif
+#ifndef HOST_TCP_PORT
+#define HOST_TCP_PORT 9001
+#endif
+#ifndef HOST_UDP_PORT
+#define HOST_UDP_PORT 9002
+#endif
+#define HOST_CLOSED_PORT 9009
+#define GUEST_TCP_PORT   7777
+#define GUEST_UDP_PORT   7778
+
+#define BULK_DOWN 300000u
+#define BULK_UP   100000u
+
+static int g_pass, g_fail;
+
+#define CHECK(cond) \
+    do { if (cond) g_pass++; \
+         else { g_fail++; printf("  FAIL  %s  [line %d]\n", #cond, __LINE__); } } while (0)
+
+CLASS(SocketTest, Application)
+{
+    BASE(Application)
+};
+
+CLASS_EXPORT(SocketTest);
+METHOD_PROTO(SocketTest, int, run, (void *self));
+CLASS_INFO(SocketTest, Application);
+
+CONSTRUCTOR(SocketTest)
+{
+    SUPER_CTOR(self, Application);
+    METHOD_LINK(base, SocketTest, run);
+}
+
+DECONSTRUCTOR(SocketTest) { SUPER_DTOR(self, Application); }
+
+static sock_addr_in_t host_addr(u16 port)
+{
+    sock_addr_in_t a = sock_make_addr(0, port);
+    sock_inet_pton4(HOST_IP, &a.sin_addr);
+    return a;
+}
+
+static const char *ip_str(const sock_addr_in_t *a, char *buf, size_t n)
+{
+    sock_inet_ntop4(&a->sin_addr, buf, n);
+    return buf;
+}
+
+static bool send_all(sock_t s, const void *buf, size_t n)
+{
+    const u8 *p = (const u8 *)buf;
+    while (n)
+    {
+        i64 r = sock_send(s, p, n, 0);
+        if (r <= 0) return false;
+        p += r;
+        n -= (size_t)r;
+    }
+    return true;
+}
+
+static bool recv_all(sock_t s, void *buf, size_t n)
+{
+    u8 *p = (u8 *)buf;
+    while (n)
+    {
+        i64 r = sock_recv(s, p, n, 0);
+        if (r <= 0) return false;
+        p += r;
+        n -= (size_t)r;
+    }
+    return true;
+}
+
+static bool recv_line(sock_t s, char *buf, size_t cap)
+{
+    size_t i = 0;
+    while (i + 1 < cap)
+    {
+        char c;
+        if (sock_recv(s, &c, 1, 0) != 1) return false;
+        if (c == '\n') break;
+        buf[i++] = c;
+    }
+    buf[i] = 0;
+    return true;
+}
+
+static u8 pattern(u32 i) { return (u8)(i * 7u + 3u); }
+
+static void test_tcp_client(void)
+{
+    printf("[tcp client]\n");
+
+    sock_addr_in_t srv = host_addr(HOST_TCP_PORT);
+    sock_t s = sock_socket(SOCK_AF_INET, SOCK_STREAM_T, SOCK_IPPROTO_TCP);
+    CHECK(s != SOCK_INVALID);
+    if (s == SOCK_INVALID) return;
+
+    CHECK(sock_set_nodelay(s, true));
+
+    u64 t0 = clock_monotonic_ms();
+    CHECK(sock_connect(s, &srv) == 0);
+    printf("  connected in %d ms\n", (int)(clock_monotonic_ms() - t0));
+
+    sock_addr_in_t me, peer;
+    char b1[20], b2[20];
+    CHECK(sock_getsockname(s, &me) == 0);
+    CHECK(sock_getpeername(s, &peer) == 0);
+    printf("  local %s:%d  peer %s:%d\n",
+           ip_str(&me, b1, sizeof(b1)), (int)sock_ntohs(me.sin_port),
+           ip_str(&peer, b2, sizeof(b2)), (int)sock_ntohs(peer.sin_port));
+    CHECK(me.sin_port != 0);
+    CHECK(peer.sin_addr.s_addr == srv.sin_addr.s_addr && sock_ntohs(peer.sin_port) == HOST_TCP_PORT);
+    CHECK(sock_local_port(s) == sock_ntohs(me.sin_port));
+
+    char line[64];
+    CHECK(send_all(s, "HELLO\n", 6));
+    CHECK(recv_line(s, line, sizeof(line)) && strcmp(line, "WORLD") == 0);
+
+    CHECK(send_all(s, "BULK\n", 5));
+    u8 *buf = (u8 *)malloc(BULK_DOWN);
+    CHECK(buf != nullptr);
+    if (buf)
+    {
+        u32 got = 0;
+        bool ok = true;
+        while (got < BULK_DOWN)
+        {
+            size_t want = 1 + (got % 4999);
+            if (want > BULK_DOWN - got) want = BULK_DOWN - got;
+            i64 r = sock_recv(s, buf + got, want, 0);
+            if (r <= 0) { ok = false; break; }
+            got += (u32)r;
+        }
+        CHECK(ok && got == BULK_DOWN);
+        bool same = ok;
+        for (u32 i = 0; same && i < BULK_DOWN; i++)
+            same = buf[i] == pattern(i);
+        CHECK(same);
+        printf("  downloaded %d bytes\n", (int)got);
+
+        for (u32 i = 0; i < BULK_UP; i++) buf[i] = pattern(i ^ 0x55u);
+        u32 sum = 0;
+        for (u32 i = 0; i < BULK_UP; i++) sum += buf[i];
+        sprintf(line, "UP %u\n", (unsigned)BULK_UP);
+        CHECK(send_all(s, line, strlen(line)));
+        CHECK(send_all(s, buf, BULK_UP));
+        CHECK(recv_line(s, line, sizeof(line)));
+        char expect[32];
+        sprintf(expect, "SUM %u", (unsigned)sum);
+        CHECK(strcmp(line, expect) == 0);
+        printf("  uploaded %d bytes (%s)\n", (int)BULK_UP, line);
+        free(buf);
+    }
+
+    CHECK(sock_set_recv_timeout(s, 300));
+    CHECK(send_all(s, "SLOW\n", 5));
+    u64 t1 = clock_monotonic_ms();
+    char c;
+    i64 r = sock_recv(s, &c, 1, 0);
+    u64 waited = clock_monotonic_ms() - t1;
+    CHECK(r < 0);
+    CHECK(sock_timed_out(s) || sock_error_is_timeout(sock_last_error()));
+    CHECK(waited >= 250 && waited < 1500);
+    printf("  recv timed out after %d ms (as intended)\n", (int)waited);
+    CHECK(sock_set_recv_timeout(s, 8000));
+    CHECK(recv_line(s, line, sizeof(line)) && strcmp(line, "LATE") == 0);
+
+    CHECK(send_all(s, "BYE\n", 4));
+    CHECK(sock_recv(s, &c, 1, 0) == 0);
+    CHECK(sock_recv(s, &c, 1, 0) == 0);
+
+    CHECK(sock_close(s) == 0);
+
+    sock_addr_in_t dead = host_addr(HOST_CLOSED_PORT);
+    s = sock_socket(SOCK_AF_INET, SOCK_STREAM_T, 0);
+    CHECK(s != SOCK_INVALID);
+    CHECK(sock_connect(s, &dead) != 0);
+    printf("  connect to closed port -> error %d\n", (int)sock_last_error());
+    CHECK(sock_last_error() == XXC_ECONNREFUSED);
+    sock_close(s);
+
+    sock_addr_in_t void_addr = sock_make_addr(0, 81);
+    sock_inet_pton4("10.0.2.77", &void_addr.sin_addr);
+    s = sock_socket(SOCK_AF_INET, SOCK_STREAM_T, 0);
+    CHECK(s != SOCK_INVALID);
+    CHECK(sock_set_send_timeout(s, 1500));
+    u64 t2 = clock_monotonic_ms();
+    CHECK(sock_connect(s, &void_addr) != 0);
+    u64 took = clock_monotonic_ms() - t2;
+    printf("  connect to unused address failed after %d ms (error %d)\n", (int)took, (int)sock_last_error());
+    CHECK(took < 8000);
+    CHECK(sock_close(s) == 0);
+}
+
+static void test_udp_client(void)
+{
+    printf("[udp client]\n");
+
+    sock_addr_in_t srv = host_addr(HOST_UDP_PORT);
+    sock_t s = sock_socket(SOCK_AF_INET, SOCK_DGRAM_T, SOCK_IPPROTO_UDP);
+    CHECK(s != SOCK_INVALID);
+    if (s == SOCK_INVALID) return;
+
+    CHECK(sock_set_recv_timeout(s, 5000));
+
+    const char *msg = "udp-ping";
+    CHECK(sock_sendto(s, msg, strlen(msg), 0, &srv) == (i64)strlen(msg));
+
+    char buf[64] = {0};
+    sock_addr_in_t from;
+    i64 r = sock_recvfrom(s, buf, sizeof(buf) - 1, 0, &from);
+    CHECK(r > 0);
+    CHECK(r > 0 && strcmp(buf, "udp-pong:udp-ping") == 0);
+    CHECK(from.sin_addr.s_addr == srv.sin_addr.s_addr && sock_ntohs(from.sin_port) == HOST_UDP_PORT);
+    CHECK(sock_local_port(s) != 0);
+
+    CHECK(sock_connect(s, &srv) == 0);
+    CHECK(sock_send(s, "again", 5, 0) == 5);
+    memset(buf, 0, sizeof(buf));
+    r = sock_recv(s, buf, sizeof(buf) - 1, 0);
+    CHECK(r > 0 && strcmp(buf, "udp-pong:again") == 0);
+
+    CHECK(sock_set_recv_timeout(s, 300));
+    CHECK(send_all(s, "NOREPLY", 7));
+    r = sock_recv(s, buf, sizeof(buf), 0);
+    CHECK(r < 0 && sock_error_is_timeout(sock_last_error()));
+
+    CHECK(sock_close(s) == 0);
+}
+
+static void test_servers(void)
+{
+    printf("[servers]\n");
+
+    sock_t u = sock_socket(SOCK_AF_INET, SOCK_DGRAM_T, 0);
+    CHECK(u != SOCK_INVALID);
+    sock_addr_in_t ua = sock_make_addr(SOCK_INADDR_ANY, GUEST_UDP_PORT);
+    CHECK(sock_bind(u, &ua) == 0);
+    CHECK(sock_local_port(u) == GUEST_UDP_PORT);
+
+    sock_t u2 = sock_socket(SOCK_AF_INET, SOCK_DGRAM_T, 0);
+    CHECK(u2 != SOCK_INVALID);
+    CHECK(sock_bind(u2, &ua) != 0);
+    sock_close(u2);
+
+    sock_t l = sock_socket(SOCK_AF_INET, SOCK_STREAM_T, SOCK_IPPROTO_TCP);
+    CHECK(l != SOCK_INVALID);
+    CHECK(sock_set_reuseaddr(l, true));
+    sock_addr_in_t la = sock_make_addr(SOCK_INADDR_ANY, GUEST_TCP_PORT);
+    CHECK(sock_bind(l, &la) == 0);
+    CHECK(sock_listen(l, 4) == 0);
+    CHECK(sock_local_port(l) == GUEST_TCP_PORT);
+
+    printf("LISTENING tcp %d udp %d\n", GUEST_TCP_PORT, GUEST_UDP_PORT);
+
+    CHECK(sock_set_recv_timeout(u, 60000));
+    char buf[256];
+    sock_addr_in_t from;
+    i64 r = sock_recvfrom(u, buf, sizeof(buf) - 8, 0, &from);
+    CHECK(r > 0);
+    if (r > 0)
+    {
+        char reply[300];
+        char fb[20];
+        buf[r] = 0;
+        printf("  udp from %s:%d: %s\n", ip_str(&from, fb, sizeof(fb)), (int)sock_ntohs(from.sin_port), buf);
+        sprintf(reply, "udp-srv:%s", buf);
+        CHECK(sock_sendto(u, reply, strlen(reply), 0, &from) == (i64)strlen(reply));
+    }
+    sock_close(u);
+
+    sock_addr_in_t peer;
+    sock_t c = sock_accept(l, &peer);
+    CHECK(c != SOCK_INVALID);
+    if (c != SOCK_INVALID)
+    {
+        char fb[20];
+        printf("  accepted %s:%d\n", ip_str(&peer, fb, sizeof(fb)), (int)sock_ntohs(peer.sin_port));
+        sock_addr_in_t pn;
+        CHECK(sock_getpeername(c, &pn) == 0 && pn.sin_addr.s_addr == peer.sin_addr.s_addr);
+
+        u8 *chunk = (u8 *)malloc(8192);
+        u32 total = 0;
+        bool ok = chunk != nullptr;
+        while (ok)
+        {
+            i64 n = sock_recv(c, chunk, 8192, 0);
+            if (n == 0) break;
+            if (n < 0) { ok = false; break; }
+            if (!send_all(c, chunk, (size_t)n)) { ok = false; break; }
+            total += (u32)n;
+        }
+        CHECK(ok);
+        printf("  echoed %d bytes\n", (int)total);
+        free(chunk);
+        sock_close(c);
+    }
+
+    c = sock_accept(l, nullptr);
+    CHECK(c != SOCK_INVALID);
+    if (c != SOCK_INVALID)
+    {
+        char w[16] = {0};
+        CHECK(recv_all(c, w, 6) && memcmp(w, "second", 6) == 0);
+        CHECK(send_all(c, "second-ack", 10));
+        sock_close(c);
+    }
+
+    sock_close(l);
+}
+
+IMPLEMENT(SocketTest, int, run, (void *self))
+{
+    (void)self;
+
+    printf("[init]\n");
+    CHECK(sock_init());
+    if (!sock_init())
+    {
+        i32 e = sock_last_error();
+        printf("  no usable network interface (error %d): %s\n", (int)e,
+               e == XXC_ENODEV          ? "the firmware exposes no network adapter (is a NIC attached?)" :
+               e == XXC_EPROTONOSUPPORT && !__uefi_net_rng_present()
+                                        ? "the firmware's network stack did not start: no RNG device (QEMU: add -device virtio-rng-pci)" :
+               e == XXC_EPROTONOSUPPORT ? "the adapter is there but this firmware has no IPv4 TCP/IP stack" :
+                                          "network setup failed");
+        char diag[300];
+        __uefi_net_diag(diag, sizeof(diag));
+        printf("  %s\n", diag);
+        printf("\nRESULT: %d passed, %d failed\nDONE\n", g_pass, g_fail);
+        return 1;
+    }
+    printf("  %d interface(s)\n", __uefi_net_iface_count());
+
+    test_tcp_client();
+    test_udp_client();
+    test_servers();
+
+    sock_cleanup();
+    sock_cleanup();
+
+    sock_addr_in_t srv = host_addr(HOST_TCP_PORT);
+    sock_t leak = sock_socket(SOCK_AF_INET, SOCK_STREAM_T, 0);
+    CHECK(leak != SOCK_INVALID && sock_connect(leak, &srv) == 0);
+    CHECK(send_all(leak, "LEAK\n", 5));
+
+    printf("\nRESULT: %d passed, %d failed\n", g_pass, g_fail);
+    printf("DONE\n");
+    return g_fail ? 1 : 0;
+}
+
+int program(parr_t csArgs)
+{
+    SocketTest *t = NEW(SocketTest);
+    Application *app = AS(Application, t);
+
+    CALL(app, parse_args, &csArgs);
+    int rc = CALL(app, main);
+
+    REMOVE(t);
+    return rc;
+}

@@ -26,6 +26,32 @@ struct timeval {
 #endif
 #endif
 
+#if defined(__UEFI__)
+#include <sys_uefi.h>
+
+#define SOCK_SO_RCVTIMEO 20
+#define SOCK_SO_SNDTIMEO 21
+
+struct timeval {
+    long long tv_sec;
+    long long tv_usec;
+};
+
+#define sys_socket      __uefi_net_socket
+#define sys_bind        __uefi_net_bind
+#define sys_listen      __uefi_net_listen
+#define sys_accept4     __uefi_net_accept
+#define sys_connect     __uefi_net_connect
+#define sys_sendto      __uefi_net_sendto
+#define sys_recvfrom    __uefi_net_recvfrom
+#define sys_setsockopt  __uefi_net_setsockopt
+#define sys_getsockopt  __uefi_net_getsockopt
+#define sys_getsockname __uefi_net_getsockname
+#define sys_getpeername __uefi_net_getpeername
+#define sys_shutdown    __uefi_net_shutdown
+#define sys_close       __uefi_net_close
+#endif
+
 #define SOCK_TLS_SLOTS 64
 
 typedef struct {
@@ -470,7 +496,7 @@ bool sock_error_is_interrupted(i32 err)
     return err == 10035;
 }
 
-#elif defined(XXC_RAWSYS)
+#elif defined(XXC_RAWSYS) || defined(__UEFI__)
 
 #if defined(__FreeBSD__)
 static inline sock_addr_in_t sock_bsd_fix(const sock_addr_in_t *a)
@@ -481,6 +507,25 @@ static inline sock_addr_in_t sock_bsd_fix(const sock_addr_in_t *a)
 }
 #endif
 
+#if defined(__UEFI__)
+bool sock_init(void)
+{
+    long r = __uefi_net_init();
+
+    if (r < 0)
+    {
+        sock_set_last_error((i32)(-r));
+        return false;
+    }
+
+    return true;
+}
+
+void sock_cleanup(void)
+{
+    __uefi_net_cleanup();
+}
+#else
 bool sock_init(void)
 {
     return true;
@@ -489,6 +534,7 @@ bool sock_init(void)
 void sock_cleanup(void)
 {
 }
+#endif
 
 sock_t sock_socket(int domain, int type, int protocol)
 {
