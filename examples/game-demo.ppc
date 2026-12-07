@@ -1,35 +1,29 @@
+#include "gemrush/gr.h"
+
 #if defined(__UEFI__)
-#include "gemrush/gr.h"
-
 int program(parr_t csArgs)
-{
-    (void)csArgs;
-
-    SCOPED_NEW(UefiPlatform, plat);
-    if (!plat) return 1;
-    Platform *iPlat = AS(Platform, plat);
-
-    return gemrush_run(iPlat);
-}
 #elif defined(_WIN32)
-#include "gemrush/gr.h"
-
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+#endif
 {
+#if defined(__UEFI__)
+    (void)csArgs;
+    UefiPlatform *plat = NEW(UefiPlatform);
+#elif defined(_WIN32)
     (void)hPrevInstance; (void)lpCmdLine;
-
     Win32Platform *plat = NEW(Win32Platform);
-    if (!plat) return 1;
-    Platform *iPlat = AS(Platform, plat);
-
     plat->instance = hInstance;
     plat->cmd_show = nCmdShow;
+#endif
+    
+    if (!plat) return 1;
+    Platform *iPlat = AS(Platform, plat);
 
     int rc = gemrush_run(iPlat);
-
     REMOVE(plat);
     return rc;
 }
-#else
+
+#if !defined(__UEFI__) && !defined(_WIN32)
 #error "Unsupported platform"
 #endif
