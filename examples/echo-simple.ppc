@@ -1,5 +1,6 @@
 #include <parr.h>
 #include <ios.pph>
+#include <str.h>
 
 int program(parr_t csArgs)
 {
