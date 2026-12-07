@@ -17,7 +17,7 @@
 
 void _exit(int status)
 {
-    __uefi_halt(status);
+    __uefi_exit(status);
 }
 
 #elif defined(_WIN32)

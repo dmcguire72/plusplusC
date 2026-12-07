@@ -81,6 +81,34 @@ Entity *e = AS(Entity, fireball);
   - CMake 3.25+ (Usually bundled with MSVC)
   - MSVC 2022+ or Clang (targeting MinGW or MSVC ABI)
   - Windows Vista+ win32 API (WS2_32.dll, KERNEL32.dll)
+- UEFI
+
+  - Runtime:
+
+    > [!NOTE]
+    >
+    > Firmware vendors can choose which specification features they provide, this is ***not*** by any means a definitive list.
+    >
+    > If you run into issues, build and run the uefi-dump app and send the output.
+
+    | Feature             | FW Version |
+    | ------------------: | :--------- |
+    | Base                | 2.0+       |
+    | Graphics (Examples) | 2.0+ w/GOP |
+    | UEFI RNG-backed SSP | 2.4+       |
+    | Networking          | 2.5+ w/RNG |
+
+    > [!NOTE]
+    >
+    > Call RngProtocol->GetInfo() to get information about your computer's RNG source.
+
+  - Compilation:
+
+    - GNU Make
+    - Clang 16+
+    - ~~EDK-II~~
+
+    ++C provides it's own spec-compliant UEFI definitions, no additional dependencies like EDK-II.
 
 Linux
 
@@ -113,6 +141,17 @@ cmake -B build
 cmake --build build --config Release
 
 .\build\Release\main.exe
+```
+
+UEFI
+
+```sh
+make -f Makefile.uefi APP="<app>" DEBUG=<1/0>
+
+# run QEMU
+make -f Makefile.uefi run APP="<app>" QEMU_FLAGS="<additional flags>"
+# pack out/disk.iso
+make -f Makefile.uefi iso APP="<app>"
 ```
 
 ## Features

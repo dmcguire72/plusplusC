@@ -95,6 +95,7 @@ long   __uefi_net_getpeername(int s, void *addr, unsigned int *len);
 long   __uefi_net_shutdown(int s, int how);
 long   __uefi_net_close(int s);
 
+void   __uefi_exit(int status) XXC_NORETURN;
 void   __uefi_halt(int status) XXC_NORETURN;
 void   __uefi_halt_msg(const char *msg) XXC_NORETURN;
 

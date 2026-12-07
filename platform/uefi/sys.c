@@ -23,6 +23,18 @@ void __uefi_poweroff(xxc_efi_poweroff_t type) // matches EfiResetType enum in UE
     __uefi_halt(-1);
 }
 
+void __uefi_exit(int status)
+{
+    EFI_STATUS st = (status == 0)
+        ? EFI_SUCCESS
+        : EFIERR((UINTN)(status > 0 ? (unsigned int)status : 1u));
+
+    if (__uefi_st && __uefi_st->BootServices && __uefi_st->BootServices->Exit)
+        __uefi_st->BootServices->Exit(__uefi_image, st, 0, nullptr);
+
+    __uefi_halt(status);
+}
+
 void __uefi_halt(int status)
 {
     if (status != 0)
