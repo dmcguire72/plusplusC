@@ -2631,6 +2631,278 @@ struct EFI_RESET_NOTIFICATION_PROTOCOL {
     );
 };
 
+#define EFI_TCP4_SERVICE_BINDING_PROTOCOL_GUID \
+    { 0x00720665, 0x67EB, 0x4a99, { 0xBA, 0xF7, 0xD3, 0xC3, 0x3A, 0x1C, 0x7C, 0xC9 } }
+#define EFI_TCP4_PROTOCOL_GUID \
+    { 0x65530BC7, 0xA359, 0x410f, { 0xB0, 0x10, 0x5A, 0xAD, 0xC7, 0xEC, 0x2B, 0x62 } }
+#define EFI_UDP4_SERVICE_BINDING_PROTOCOL_GUID \
+    { 0x83f01464, 0x99bd, 0x45e5, { 0xb3, 0x83, 0xaf, 0x63, 0x05, 0xd8, 0xe9, 0xe6 } }
+#define EFI_UDP4_PROTOCOL_GUID \
+    { 0x3ad9df29, 0x4501, 0x478d, { 0xb1, 0xf8, 0x7f, 0x7f, 0xe7, 0x0e, 0x50, 0xf3 } }
+#define EFI_IP4_CONFIG2_PROTOCOL_GUID \
+    { 0x5b446ed1, 0xe30b, 0x4faa, { 0x87, 0x1a, 0x36, 0x54, 0xec, 0xa3, 0x60, 0x80 } }
+
+typedef struct EFI_IP4_MODE_DATA_OPAQUE           EFI_IP4_MODE_DATA;
+typedef struct EFI_MANAGED_NETWORK_CONFIG_DATA_OPAQUE EFI_MANAGED_NETWORK_CONFIG_DATA;
+
+typedef struct EFI_TCP4_PROTOCOL EFI_TCP4_PROTOCOL;
+
+typedef struct {
+    BOOLEAN          UseDefaultAddress;
+    EFI_IPv4_ADDRESS StationAddress;
+    EFI_IPv4_ADDRESS SubnetMask;
+    UINT16           StationPort;
+    EFI_IPv4_ADDRESS RemoteAddress;
+    UINT16           RemotePort;
+    BOOLEAN          ActiveFlag;
+} EFI_TCP4_ACCESS_POINT;
+
+typedef struct {
+    UINT32  ReceiveBufferSize;
+    UINT32  SendBufferSize;
+    UINT32  MaxSynBackLog;
+    UINT32  ConnectionTimeout;
+    UINT32  DataRetries;
+    UINT32  FinTimeout;
+    UINT32  TimeWaitTimeout;
+    UINT32  KeepAliveProbes;
+    UINT32  KeepAliveTime;
+    UINT32  KeepAliveInterval;
+    BOOLEAN EnableNagle;
+    BOOLEAN EnableTimeStamp;
+    BOOLEAN EnableWindowScaling;
+    BOOLEAN EnableSelectiveAck;
+    BOOLEAN EnablePathMtuDiscovery;
+} EFI_TCP4_OPTION;
+
+typedef struct {
+    UINT8                  TypeOfService;
+    UINT8                  TimeToLive;
+    EFI_TCP4_ACCESS_POINT  AccessPoint;
+    EFI_TCP4_OPTION       *ControlOption;
+} EFI_TCP4_CONFIG_DATA;
+
+typedef enum {
+    Tcp4StateClosed      = 0,
+    Tcp4StateListen      = 1,
+    Tcp4StateSynSent     = 2,
+    Tcp4StateSynReceived = 3,
+    Tcp4StateEstablished = 4,
+    Tcp4StateFinWait1    = 5,
+    Tcp4StateFinWait2    = 6,
+    Tcp4StateClosing     = 7,
+    Tcp4StateTimeWait    = 8,
+    Tcp4StateCloseWait   = 9,
+    Tcp4StateLastAck     = 10
+} EFI_TCP4_CONNECTION_STATE;
+
+typedef struct {
+    EFI_EVENT  Event;
+    EFI_STATUS Status;
+} EFI_TCP4_COMPLETION_TOKEN;
+
+typedef struct {
+    EFI_TCP4_COMPLETION_TOKEN CompletionToken;
+} EFI_TCP4_CONNECTION_TOKEN;
+
+typedef struct {
+    EFI_TCP4_COMPLETION_TOKEN CompletionToken;
+    EFI_HANDLE                NewChildHandle;
+} EFI_TCP4_LISTEN_TOKEN;
+
+typedef struct {
+    UINT32 FragmentLength;
+    void  *FragmentBuffer;
+} EFI_TCP4_FRAGMENT_DATA;
+
+typedef struct {
+    BOOLEAN                UrgentFlag;
+    UINT32                 DataLength;
+    UINT32                 FragmentCount;
+    EFI_TCP4_FRAGMENT_DATA FragmentTable[1];
+} EFI_TCP4_RECEIVE_DATA;
+
+typedef struct {
+    BOOLEAN                Push;
+    BOOLEAN                Urgent;
+    UINT32                 DataLength;
+    UINT32                 FragmentCount;
+    EFI_TCP4_FRAGMENT_DATA FragmentTable[1];
+} EFI_TCP4_TRANSMIT_DATA;
+
+typedef struct {
+    EFI_TCP4_COMPLETION_TOKEN CompletionToken;
+    union {
+        EFI_TCP4_RECEIVE_DATA  *RxData;
+        EFI_TCP4_TRANSMIT_DATA *TxData;
+    } Packet;
+} EFI_TCP4_IO_TOKEN;
+
+typedef struct {
+    EFI_TCP4_COMPLETION_TOKEN CompletionToken;
+    BOOLEAN                   AbortOnClose;
+} EFI_TCP4_CLOSE_TOKEN;
+
+struct EFI_TCP4_PROTOCOL {
+    EFI_STATUS (EFIAPI *GetModeData)(
+        EFI_TCP4_PROTOCOL *This,
+        EFI_TCP4_CONNECTION_STATE *Tcp4State,
+        EFI_TCP4_CONFIG_DATA *Tcp4ConfigData,
+        EFI_IP4_MODE_DATA *Ip4ModeData,
+        EFI_MANAGED_NETWORK_CONFIG_DATA *MnpConfigData,
+        EFI_SIMPLE_NETWORK_MODE *SnpModeData);
+    EFI_STATUS (EFIAPI *Configure)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_CONFIG_DATA *TcpConfigData);
+    EFI_STATUS (EFIAPI *Routes)(
+        EFI_TCP4_PROTOCOL *This,
+        BOOLEAN DeleteRoute,
+        EFI_IPv4_ADDRESS *SubnetAddress,
+        EFI_IPv4_ADDRESS *SubnetMask,
+        EFI_IPv4_ADDRESS *GatewayAddress);
+    EFI_STATUS (EFIAPI *Connect)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_CONNECTION_TOKEN *ConnectionToken);
+    EFI_STATUS (EFIAPI *Accept)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_LISTEN_TOKEN *ListenToken);
+    EFI_STATUS (EFIAPI *Transmit)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_IO_TOKEN *Token);
+    EFI_STATUS (EFIAPI *Receive)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_IO_TOKEN *Token);
+    EFI_STATUS (EFIAPI *Close)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_CLOSE_TOKEN *CloseToken);
+    EFI_STATUS (EFIAPI *Cancel)(EFI_TCP4_PROTOCOL *This, EFI_TCP4_COMPLETION_TOKEN *Token);
+    EFI_STATUS (EFIAPI *Poll)(EFI_TCP4_PROTOCOL *This);
+};
+
+typedef struct EFI_UDP4_PROTOCOL EFI_UDP4_PROTOCOL;
+
+typedef struct {
+    UINT32 FragmentLength;
+    void  *FragmentBuffer;
+} EFI_UDP4_FRAGMENT_DATA;
+
+typedef struct {
+    EFI_IPv4_ADDRESS SourceAddress;
+    UINT16           SourcePort;
+    EFI_IPv4_ADDRESS DestinationAddress;
+    UINT16           DestinationPort;
+} EFI_UDP4_SESSION_DATA;
+
+typedef struct {
+    BOOLEAN          AcceptBroadcast;
+    BOOLEAN          AcceptPromiscuous;
+    BOOLEAN          AcceptAnyPort;
+    BOOLEAN          AllowDuplicatePort;
+    UINT8            TypeOfService;
+    UINT8            TimeToLive;
+    BOOLEAN          DoNotFragment;
+    UINT32           ReceiveTimeout;
+    UINT32           TransmitTimeout;
+    BOOLEAN          UseDefaultAddress;
+    EFI_IPv4_ADDRESS StationAddress;
+    EFI_IPv4_ADDRESS SubnetMask;
+    UINT16           StationPort;
+    EFI_IPv4_ADDRESS RemoteAddress;
+    UINT16           RemotePort;
+} EFI_UDP4_CONFIG_DATA;
+
+typedef struct {
+    EFI_UDP4_SESSION_DATA  *UdpSessionData;   /* optional */
+    EFI_IPv4_ADDRESS       *GatewayAddress;   /* optional */
+    UINT32                  DataLength;
+    UINT32                  FragmentCount;
+    EFI_UDP4_FRAGMENT_DATA  FragmentTable[1];
+} EFI_UDP4_TRANSMIT_DATA;
+
+typedef struct {
+    EFI_TIME               TimeStamp;
+    EFI_EVENT              RecycleSignal;
+    EFI_UDP4_SESSION_DATA  UdpSession;
+    UINT32                 DataLength;
+    UINT32                 FragmentCount;
+    EFI_UDP4_FRAGMENT_DATA FragmentTable[1];
+} EFI_UDP4_RECEIVE_DATA;
+
+typedef struct {
+    EFI_EVENT  Event;
+    EFI_STATUS Status;
+    union {
+        EFI_UDP4_RECEIVE_DATA  *RxData;
+        EFI_UDP4_TRANSMIT_DATA *TxData;
+    } Packet;
+} EFI_UDP4_COMPLETION_TOKEN;
+
+struct EFI_UDP4_PROTOCOL {
+    EFI_STATUS (EFIAPI *GetModeData)(
+        EFI_UDP4_PROTOCOL *This,
+        EFI_UDP4_CONFIG_DATA *Udp4ConfigData,
+        EFI_IP4_MODE_DATA *Ip4ModeData,
+        EFI_MANAGED_NETWORK_CONFIG_DATA *MnpConfigData,
+        EFI_SIMPLE_NETWORK_MODE *SnpModeData);
+    EFI_STATUS (EFIAPI *Configure)(EFI_UDP4_PROTOCOL *This, EFI_UDP4_CONFIG_DATA *UdpConfigData);
+    EFI_STATUS (EFIAPI *Groups)(EFI_UDP4_PROTOCOL *This, BOOLEAN JoinFlag, EFI_IPv4_ADDRESS *MulticastAddress);
+    EFI_STATUS (EFIAPI *Routes)(
+        EFI_UDP4_PROTOCOL *This,
+        BOOLEAN DeleteRoute,
+        EFI_IPv4_ADDRESS *SubnetAddress,
+        EFI_IPv4_ADDRESS *SubnetMask,
+        EFI_IPv4_ADDRESS *GatewayAddress);
+    EFI_STATUS (EFIAPI *Transmit)(EFI_UDP4_PROTOCOL *This, EFI_UDP4_COMPLETION_TOKEN *Token);
+    EFI_STATUS (EFIAPI *Receive)(EFI_UDP4_PROTOCOL *This, EFI_UDP4_COMPLETION_TOKEN *Token);
+    EFI_STATUS (EFIAPI *Cancel)(EFI_UDP4_PROTOCOL *This, EFI_UDP4_COMPLETION_TOKEN *Token);
+    EFI_STATUS (EFIAPI *Poll)(EFI_UDP4_PROTOCOL *This);
+};
+
+typedef struct EFI_IP4_CONFIG2_PROTOCOL EFI_IP4_CONFIG2_PROTOCOL;
+
+typedef enum {
+    Ip4Config2DataTypeInterfaceInfo,
+    Ip4Config2DataTypePolicy,
+    Ip4Config2DataTypeManualAddress,
+    Ip4Config2DataTypeGateway,
+    Ip4Config2DataTypeDnsServer,
+    Ip4Config2DataTypeMaximum
+} EFI_IP4_CONFIG2_DATA_TYPE;
+
+typedef enum {
+    Ip4Config2PolicyStatic,
+    Ip4Config2PolicyDhcp,
+    Ip4Config2PolicyMax
+} EFI_IP4_CONFIG2_POLICY;
+
+typedef struct {
+    EFI_IPv4_ADDRESS SubnetAddress;
+    EFI_IPv4_ADDRESS SubnetMask;
+    EFI_IPv4_ADDRESS GatewayAddress;
+} EFI_IP4_ROUTE_TABLE;
+
+#define EFI_IP4_CONFIG2_INTERFACE_INFO_NAME_SIZE 32
+
+typedef struct {
+    CHAR16              Name[EFI_IP4_CONFIG2_INTERFACE_INFO_NAME_SIZE];
+    UINT8               IfType;
+    UINT32              HwAddressSize;
+    EFI_MAC_ADDRESS     HwAddress;
+    EFI_IPv4_ADDRESS    StationAddress;
+    EFI_IPv4_ADDRESS    SubnetMask;
+    UINT32              RouteTableSize;
+    EFI_IP4_ROUTE_TABLE *RouteTable;
+} EFI_IP4_CONFIG2_INTERFACE_INFO;
+
+struct EFI_IP4_CONFIG2_PROTOCOL {
+    EFI_STATUS (EFIAPI *SetData)(
+        EFI_IP4_CONFIG2_PROTOCOL *This,
+        EFI_IP4_CONFIG2_DATA_TYPE DataType,
+        UINTN DataSize,
+        void *Data);
+    EFI_STATUS (EFIAPI *GetData)(
+        EFI_IP4_CONFIG2_PROTOCOL *This,
+        EFI_IP4_CONFIG2_DATA_TYPE DataType,
+        UINTN *DataSize,
+        void *Data);
+    EFI_STATUS (EFIAPI *RegisterDataNotify)(
+        EFI_IP4_CONFIG2_PROTOCOL *This,
+        EFI_IP4_CONFIG2_DATA_TYPE DataType,
+        EFI_EVENT Event);
+    EFI_STATUS (EFIAPI *UnregisterDataNotify)(
+        EFI_IP4_CONFIG2_PROTOCOL *This,
+        EFI_IP4_CONFIG2_DATA_TYPE DataType,
+        EFI_EVENT Event);
+};
+
 #ifdef __cplusplus
 }
 #endif
