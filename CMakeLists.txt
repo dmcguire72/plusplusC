@@ -6,6 +6,8 @@ project(plusplusc
     LANGUAGES C
 )
 
+set(CMAKE_MSVC_RUNTIME_LIBRARY "")
+
 if (CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     set(XXC_FREEBSD ON)
 endif()
