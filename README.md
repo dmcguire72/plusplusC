@@ -9,59 +9,60 @@ C with "classes"
 ### Demo
 
 ```c
-#include <class.pph> // for classes
-#include <app.pph> // base app interface
-#include <cio.h> // simple IO
+#include <parr.h> // parr_t (Pointer Array)
+#include <ios.pph> // cout
 
-CLASS(Demo, Application)
+int program(parr_t csArgs) // cs/cstr = Standard C null-terminated string, ds/dstr = dstr_t ++C's Dynamic string
 {
-    BASE(Application) // add base class
-    FIELD(bool, showVersion) // field
-    METHOD(bool, check_state, (void *self)) // method
-};
-
-CLASS_EXPORT(Demo); // export the class
-
-CONSTRUCTOR(Demo)
-{
-    SUPER_CTOR(self, Application); // calls the base class constructor
-    self->showVersion = false; // initialize fields
-    METHOD_LINK(base, Demo, run); // link the methods you need into the class
-    METHOD_LINK(Demo, check_state);
-}
-
-DECONSTRUCTOR(Demo)
-{
-    SUPER_DTOR(self, Application); // calls the base class deconstructor
-}
-
-CLASS_INFO(Demo, Application); // generates the RTTI metadata
-
-IMPLEMENT(Demo, int, run, (void *self))
-{
-    printf("Hello, World!\n");
+    CALL(cout(), fputs, "Hello, World!");
     return 0;
 }
 ```
 
+### Classes
+
 ```c
-int program(parr_t csArgs)
+// examples/gemrush/engine/entities/Entity.pph/ppc
+CLASS(Entity)
 {
-    // heap-allocate class
-    Demo *demo = NEW(Demo);
+    FIELD(i32, x)
+    // ...
+    FIELD(u32, age)
 
-    // RTTI checked cast
-    Application *app = AS(Application, demo);
+    METHOD(void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
+    METHOD(void, draw,   (void *self, Platform *d))
+}; CLASS_EXPORT(Entity);
 
-    // dynamic invoking
-    CALL(app, parse_args, &csArgs);
-    int exit_code = CALL(app, main);
+// examples/gemrush/engine/entities/Fireball.pph
+CLASS(Fireball, Entity)
+{
+    BASE(Entity)
+};
+CLASS_EXPORT(Fireball);
 
-    // run destructor + free
-    REMOVE(demo);
+// examples/gemrush/engine/entities/Fireball.ppc
+CLASS_INFO(Fireball, Entity);
 
-    return exit_code;
+// ...
+
+IMPLEMENT(Fireball, void, draw, (void *self, Platform *d))
+{
+    Entity *e = AS(Entity, self);
+    // ...
 }
+
+CONSTRUCTOR(Fireball)
+{
+    SUPER_CTOR(self, Entity);
+    // ...
+    METHOD_LINK(base, Fireball, draw);
+}
+DECONSTRUCTOR(Fireball) { SUPER_DTOR(self, Entity); }
+```
+
+```c
+Fireball *fireball = NEW(Fireball);
+Entity *e = AS(Entity, fireball);
 ```
 
 ## Build
