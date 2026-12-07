@@ -6,6 +6,7 @@
 #include <parr.h>
 #include <atexit.h>
 #include <pe_initfini.h>
+#include "commandline.h"
 
 extern int  program(parr_t csArgs);
 extern void sio_init(unsigned int out, unsigned int err);
@@ -27,41 +28,6 @@ XXC_NO_SSP XXC_NORETURN EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_
     __NORETURN__ // GCOV_EXCL_LINE
 }
 
-static const CHAR16 *uefi_get_image_filepath(const EFI_DEVICE_PATH_PROTOCOL *dp)
-{
-    while (dp)
-    {
-        UINT8 type    = dp->Type;
-        UINT8 subtype = dp->SubType;
-        UINT16 len    = (UINT16)(dp->Length[0] | (dp->Length[1] << 8));
-
-        if (len < 4)
-            break;
-
-        if (type == 0x04 && subtype == 0x04)
-            return (const CHAR16 *)(dp + 1);
-
-        if (type == 0x7F)
-            break;
-
-        dp = (const EFI_DEVICE_PATH_PROTOCOL *)((const char *)dp + len);
-    }
-    return nullptr;
-}
-
-static void ucs2_to_ascii(const CHAR16 *src, char *dst, size_t max)
-{
-    size_t i = 0;
-    if (src == nullptr || dst == nullptr || max == 0) return;
-
-    while (src[i] && i + 1 < max)
-    {
-        dst[i] = (src[i] < 0x80) ? (char)src[i] : '?';
-        i++;
-    }
-    dst[i] = '\0';
-}
-
 XXC_NORETURN static EFI_STATUS efi_main_impl()
 {
     __uefi_st->BootServices->SetWatchdogTimer(0, 0, 0, 0);
@@ -74,14 +40,10 @@ XXC_NORETURN static EFI_STATUS efi_main_impl()
     xxc_pe_run_ctors();
 
     char app_path[256] = "";
-    EFI_GUID lig = EFI_LOADED_IMAGE_GUID;
-    EFI_LOADED_IMAGE_PROTOCOL *li = nullptr;
-
-    if (__uefi_st->BootServices->HandleProtocol(__uefi_image, &lig, (void **)&li) == EFI_SUCCESS && li && li->FilePath)
-    {
-        const CHAR16 *wpath = uefi_get_image_filepath(li->FilePath);
-        if (wpath)
-            ucs2_to_ascii(wpath, app_path, sizeof(app_path));
+    if (!get_uefi_args(app_path, sizeof(app_path))) 
+    {   
+        exit(-1);
+        __NORETURN__ // GCOV_EXCL_LINE
     }
 
     const char *argv[] = { app_path };
