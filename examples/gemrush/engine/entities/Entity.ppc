@@ -4,7 +4,7 @@ CLASS_INFO_ROOT(Entity);
 
 IMPLEMENT(Entity, void, update, (void *self, i32 dt_ms, i32 W, i32 H, i32 top))
 {
-    Entity *e = self;
+    Entity *e = AS(Entity, self);
     (void)W; (void)H; (void)top;
     e->age += (u32)dt_ms;
     e->x += (i32)(((i64)e->vx * dt_ms) / 1000);
