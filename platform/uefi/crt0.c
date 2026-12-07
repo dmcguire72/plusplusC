@@ -16,7 +16,7 @@ extern void __xxc_ssp_init(void);
 EFI_SYSTEM_TABLE *__uefi_st;
 EFI_HANDLE        __uefi_image;
 
-int _fltused = 0;
+XXC_USED volatile int _fltused = 0;
 
 XXC_NORETURN static EFI_STATUS efi_main_impl();
 XXC_NO_SSP XXC_NORETURN EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)

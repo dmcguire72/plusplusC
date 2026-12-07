@@ -10,6 +10,10 @@ ADDITIONAL_CFLAGS ?=
 GEMRUSH_KIOSK     ?= 0
 NET               ?= $(if $(filter uefi-socket,$(APP)),1,0)
 
+THINLTO       ?= 0
+THINLTO_JOBS  ?= 0
+THINLTO_CACHE ?= out/thinlto-cache
+
 KERNEL        ?= vmlinuz
 INITRD        ?= initrd.img
 KERNEL_DST    ?= vmlinuz
@@ -45,6 +49,12 @@ CFLAGS = --target=x86_64-unknown-windows -std=gnu2x $(CONFIG_CFLAGS) \
          -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
          -Iexamples -Iexamples/uefi \
          -Wall -Wno-unused-function $(ADDITIONAL_CFLAGS)
+
+ifeq ($(THINLTO),1)
+CFLAGS += -flto=thin
+LINK += /lldltocache:$(THINLTO_CACHE) \
+        /opt:lldltojobs=$(THINLTO_JOBS)
+endif
 
 GEMRUSH_CFLAGS = $(GEMRUSH_CONF_CFLAGS) -Iexamples/gemrush -Iexamples/gemrush/uefi
 ifeq ($(GEMRUSH_KIOSK),1)
@@ -87,7 +97,7 @@ endif
 
 out/crt_sock.o out/uefi_net.o: CFLAGS += -ffunction-sections -fdata-sections
 
-all: out/disk.img
+all: out/BOOTX64.EFI
 
 out:
 	@mkdir -p out
@@ -138,6 +148,8 @@ out/BOOTX64.EFI: out/app_$(APP).o $(DISPLAY_OBJ) $(APP_EXTRA_OBJS) $(CRT_OBJS)
 out/disk.img: out/BOOTX64.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/BOOTX64.EFI $@
 
+img: out/disk.img
+
 out/disk.iso: out/BOOTX64.EFI scripts/mkiso.sh
 	sh scripts/mkiso.sh out/BOOTX64.EFI $@
 
@@ -145,6 +157,7 @@ iso: out/disk.iso
 
 QEMU_MEM   ?= 128
 QEMU_EXTRA =
+QEMU_BOOT  ?= -kernel out/BOOTX64.EFI
 
 define run_qemu
 @test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir"; exit 1; }
@@ -152,18 +165,18 @@ cp $(OVMF_VARS) out/vars.fd
 qemu-system-x86_64 -machine q35 -m $(QEMU_MEM) -vga std $(QEMU_EXTRA) \
   -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
   -drive if=pflash,format=raw,file=out/vars.fd \
-  -drive format=raw,file=out/disk.img $(QEMU_DEVICES) $(QEMU_FLAGS)
+  $(QEMU_BOOT) $(QEMU_DEVICES) $(QEMU_FLAGS)
 endef
 
-run: out/disk.img
+run: out/BOOTX64.EFI
 	$(run_qemu)
 
-test: out/uefi-test.EFI scripts/mkimage.sh
-	sh scripts/mkimage.sh out/uefi-test.EFI out/disk.img
+test: QEMU_BOOT = -kernel out/uefi-test.EFI
+test: out/uefi-test.EFI
 	$(run_qemu)
 
-game: out/BOOTX64.EFI scripts/mkimage.sh
-	sh scripts/mkimage.sh out/BOOTX64.EFI out/disk.img
+game: QEMU_BOOT = -kernel out/BOOTX64.EFI
+game: out/BOOTX64.EFI
 	$(run_qemu)
 
 BOOT_INI          = out/boot.ini
@@ -178,6 +191,7 @@ LINUX_EXTRA = $(KERNEL):$(KERNEL_DST) \
 
 linux: QEMU_MEM   = 512
 linux: QEMU_EXTRA = -serial stdio
+linux: QEMU_BOOT  = -drive format=raw,file=out/disk.img
 linux: out/uefi-linux.EFI scripts/mkimage.sh
 	@test -f $(KERNEL) || { echo "KERNEL=$(KERNEL) not found (needs an EFI-stub kernel)"; exit 1; }
 	@mkdir -p $(dir $(BOOT_INI))
@@ -191,4 +205,4 @@ linux: out/uefi-linux.EFI scripts/mkimage.sh
 clean:
 	rm -rf out
 
-.PHONY: all iso run test game linux clean
+.PHONY: all img iso run test game linux clean

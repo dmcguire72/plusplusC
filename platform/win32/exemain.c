@@ -16,7 +16,7 @@ typedef void (*atexit_func_t)(void);
 extern int atexit(atexit_func_t func);
 extern void __xxc_ssp_init(void);
 
-volatile int _fltused = 0;
+XXC_USED volatile int _fltused = 0;
 
 #ifdef XXC_WIN32_WINDOWED
 extern void pluspluscBootWin32Windowed(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow);

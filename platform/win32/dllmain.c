@@ -9,7 +9,7 @@ extern void __xxc_ssp_init(void);
 extern void __xxc_emutls_thread_exit(void);
 extern void __xxc_heap_thread_exit(void);
 
-volatile int _fltused = 0;
+XXC_USED volatile int _fltused = 0;
 
 #ifndef XXC_WIN32_HAVEDLLMAIN
 static BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
