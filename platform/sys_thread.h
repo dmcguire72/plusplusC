@@ -60,7 +60,7 @@ char *__xxc_tls_setup(char *region_end, void **tp_out);
 int  __xxc_clone(int (*fn)(void *), void *stack_top, int flags, void *arg,
                  int *ptid, void *tls, int *ctid);
 #endif
-void __xxc_unmapself(void *base, size_t size) XXC_NORETURN;
+void XXC_NORETURN __xxc_unmapself(void *base, size_t size);
 
 void __xxc_heap_thread_exit(void);
 
