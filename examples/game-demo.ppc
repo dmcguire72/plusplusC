@@ -1,6 +1,10 @@
 #include "gemrush/gr.h"
 
 #if defined(__UEFI__)
+#include "sys_uefi.h"
+#endif
+
+#if defined(__UEFI__)
 int program(parr_t csArgs)
 #elif defined(_WIN32)
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
@@ -30,3 +34,4 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 #if !defined(__UEFI__) && !defined(_WIN32)
 #error "Unsupported platform"
+#endif
