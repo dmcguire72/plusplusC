@@ -39,7 +39,7 @@ static volatile u64 *gNgInstalledPte;
 static u64 gNgInstalledCr3;
 static u64 gNgOriginalPte;
 static u64 gNgDisabledPte;
-static BOOLEAN gNgInstalled;
+static bool gNgInstalled;
 
 static inline u64 NgReadCr0(void)
 {
@@ -107,21 +107,21 @@ static void NgCpuid(u32 leaf,
     if (edx != nullptr) *edx = d;
 }
 
-static BOOLEAN NgGetMaxPhysicalAddressBits(u32 *bits)
+static bool NgGetMaxPhysicalAddressBits(u32 *bits)
 {
     u32 maxExtendedLeaf;
     u32 eax;
 
     if (bits == nullptr)
-        return FALSE;
+        return false;
 
     NgCpuid(0x80000000U, 0, &maxExtendedLeaf, nullptr, nullptr, nullptr);
     if (maxExtendedLeaf < 0x80000008U)
-        return FALSE;
+        return false;
 
     NgCpuid(0x80000008U, 0, &eax, nullptr, nullptr, nullptr);
     *bits = eax & 0xFFU;
-    return TRUE;
+    return true;
 }
 
 static volatile u64 *NgMapPhysicalPage(u64 physicalAddress)
@@ -132,26 +132,26 @@ static volatile u64 *NgMapPhysicalPage(u64 physicalAddress)
     return (volatile u64 *)(uintptr_t)physicalAddress;
 }
 
-static BOOLEAN NgAllocatePageTable(u64 *physicalAddress,
+static bool NgAllocatePageTable(u64 *physicalAddress,
                                 volatile u64 **virtualAddress)
 {
     u64 physical;
     volatile u64 *table;
 
     if (physicalAddress == nullptr || virtualAddress == nullptr)
-        return FALSE;
+        return false;
 
     if (gNgPoolPagesUsed >= NG_PT_POOL_PAGES)
-        return FALSE;
+        return false;
 
     table = (volatile u64 *)&gNgPageTablePool[gNgPoolPagesUsed][0];
     physical = (u64)(uintptr_t)table;
 
     if ((physical & NG_PAGE_MASK) != 0 || physical == 0)
-        return FALSE;
+        return false;
 
     if ((physical & ~gNgPhysicalMask) != 0)
-        return FALSE;
+        return false;
 
     ++gNgPoolPagesUsed;
 
@@ -161,7 +161,7 @@ static BOOLEAN NgAllocatePageTable(u64 *physicalAddress,
     *physicalAddress = physical;
     *virtualAddress = table;
 
-    return TRUE;
+    return true;
 }
 
 static u64 NgMakeParentEntry(u64 childTablePhysical,
@@ -178,7 +178,7 @@ static u64 NgMakeParentEntry(u64 childTablePhysical,
     return (childTablePhysical & gNgPhysicalMask) | flags;
 }
 
-static BOOLEAN NgSplit1GbPage(volatile u64 *entry)
+static bool NgSplit1GbPage(volatile u64 *entry)
 {
     u64 original;
     u64 addressMask;
@@ -193,14 +193,14 @@ static BOOLEAN NgSplit1GbPage(volatile u64 *entry)
 
     if ((original & (NG_PTE_PRESENT | NG_PTE_PS)) !=
         (NG_PTE_PRESENT | NG_PTE_PS))
-        return FALSE;
+        return false;
 
     addressMask = gNgPhysicalMask & ~(NG_SIZE_1GB - 1ULL);
     physicalBase = original & addressMask;
     leafFlags = original & ~addressMask;
 
     if (!NgAllocatePageTable(&childTablePhysical, &directory))
-        return FALSE;
+        return false;
 
     for (u64 i = 0; i < NG_PT_ENTRIES; ++i)
         directory[i] =
@@ -228,10 +228,10 @@ static BOOLEAN NgSplit1GbPage(volatile u64 *entry)
     );
 
     NgFence();
-    return TRUE;
+    return true;
 }
 
-static BOOLEAN NgSplit2MbPage(volatile u64 *entry)
+static bool NgSplit2MbPage(volatile u64 *entry)
 {
     u64 original;
     u64 addressMask;
@@ -246,7 +246,7 @@ static BOOLEAN NgSplit2MbPage(volatile u64 *entry)
 
     if ((original & (NG_PTE_PRESENT | NG_PTE_PS)) !=
         (NG_PTE_PRESENT | NG_PTE_PS))
-        return FALSE;
+        return false;
 
     addressMask = gNgPhysicalMask & ~(NG_SIZE_2MB - 1ULL);
     physicalBase = original & addressMask;
@@ -259,7 +259,7 @@ static BOOLEAN NgSplit2MbPage(volatile u64 *entry)
         leafFlags |= NG_PTE_4K_PAT;
 
     if (!NgAllocatePageTable(&childTablePhysical, &pageTable))
-        return FALSE;
+        return false;
 
     for (u64 i = 0; i < NG_PT_ENTRIES; ++i)
         pageTable[i] =
@@ -287,7 +287,7 @@ static BOOLEAN NgSplit2MbPage(volatile u64 *entry)
     );
 
     NgFence();
-    return TRUE;
+    return true;
 }
 
 static volatile u64 *NgFindNullPte(u64 cr3Physical)
@@ -414,7 +414,7 @@ NG_STATUS __uefi_null_guard_enable(void)
         NgInvalidatePageZero();
         NgFence();
 
-        gNgInstalled = TRUE;
+        gNgInstalled = true;
     }
 
     return NG_STATUS_SUCCESS;
@@ -453,7 +453,7 @@ NG_STATUS __uefi_null_guard_disable(void)
     NgInvalidatePageZero();
     NgFence();
 
-    gNgInstalled = FALSE;
+    gNgInstalled = false;
     gNgInstalledPte = nullptr;
     gNgInstalledCr3 = 0;
     gNgOriginalPte = 0;
@@ -469,7 +469,7 @@ NG_STATUS __uefi_null_guard_on_end_of_dxe(void)
         return NG_STATUS_NOT_ENABLED_BY_MASK;
 }
 
-BOOLEAN __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode)
+bool __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode)
 {
     const u64 pagePresentBit = 1ULL << 0;
 
@@ -477,7 +477,7 @@ BOOLEAN __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode)
            ((pageFaultErrorCode & pagePresentBit) == 0);
 }
 
-BOOLEAN __uefi_null_guard_is_installed(void)
+bool __uefi_null_guard_is_installed(void)
 {
     return gNgInstalled;
 }

@@ -160,7 +160,7 @@ NG_STATUS __uefi_null_guard_enable(void);
 NG_STATUS __uefi_null_guard_disable(void);
 NG_STATUS __uefi_null_guard_on_end_of_dxe(void);
 
-BOOLEAN __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode);
-BOOLEAN __uefi_null_guard_is_installed(void);
+bool __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode);
+bool __uefi_null_guard_is_installed(void);
 
 #endif
