@@ -2455,6 +2455,7 @@ static void parse_options(void)
 int program(parr_t csArgs)
 {
     (void)csArgs;
+    __uefi_null_guard_enable();
     ST = __uefi_st;
     BS = ST->BootServices;
     RT = ST->RuntimeServices;
@@ -2489,5 +2490,7 @@ int program(parr_t csArgs)
     app_memmap_full();
 
     save_report();
+
+    __uefi_null_guard_disable();
     return 0;
 }

@@ -8,6 +8,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 {
 #if defined(__UEFI__)
     (void)csArgs;
+    __uefi_null_guard_enable();
     UefiPlatform *plat = NEW(UefiPlatform);
 #elif defined(_WIN32)
     (void)hPrevInstance; (void)lpCmdLine;
@@ -21,9 +22,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
     int rc = gemrush_run(iPlat);
     REMOVE(plat);
+#if defined(__UEFI__)
+    __uefi_null_guard_disable();
+#endif
     return rc;
 }
 
 #if !defined(__UEFI__) && !defined(_WIN32)
 #error "Unsupported platform"
-#endif

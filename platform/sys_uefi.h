@@ -133,4 +133,34 @@ static inline bool __uefi_on_ap(void) { return __uefi_smp != nullptr && __uefi_s
 
 #include "uefi/smp.h"
 
+#define NULL_DETECTION_UEFI                    (1U << 0)
+#define NULL_DETECTION_SMM                     (1U << 1)
+#define NULL_DETECTION_DISABLE_AFTER_END_OF_DXE (1U << 7)
+
+#ifndef NULL_GUARD_PROPERTY_MASK
+#define NULL_GUARD_PROPERTY_MASK NULL_DETECTION_UEFI
+#endif
+
+typedef enum {
+    NG_STATUS_SUCCESS = 0,
+    NG_STATUS_ALREADY_NOT_PRESENT,
+    NG_STATUS_NOT_ENABLED_BY_MASK,
+    NG_STATUS_NOT_IN_LONG_MODE,
+    NG_STATUS_CPUID_UNAVAILABLE,
+    NG_STATUS_INVALID_PHYSICAL_ADDRESS_WIDTH,
+    NG_STATUS_INVALID_CR3,
+    NG_STATUS_CANNOT_ACCESS_PAGE_TABLE,
+    NG_STATUS_PAGE_TABLE_POOL_EXHAUSTED,
+    NG_STATUS_UNSUPPORTED_LARGE_PAGE,
+    NG_STATUS_NOT_INSTALLED,
+    NG_STATUS_PAGE_TABLES_CHANGED
+} NG_STATUS;
+
+NG_STATUS __uefi_null_guard_enable(void);
+NG_STATUS __uefi_null_guard_disable(void);
+NG_STATUS __uefi_null_guard_on_end_of_dxe(void);
+
+BOOLEAN __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode);
+BOOLEAN __uefi_null_guard_is_installed(void);
+
 #endif

@@ -67,7 +67,7 @@ COMPILE_PPC = $(CC) $(CFLAGS) -x c -c $< -o $@
 CRT_SRCS  = str mem dstr iarr parr map alloc atexit format cio clock path \
             stackprot chkstk sock thread
 XXC_SRCS  = class stream FileStream FSPath MemoryStream Map argparse app
-PLAT_SRCS = crt0 console fs clock fbcache sys net smp thread
+PLAT_SRCS = crt0 console fs clock fbcache sys net smp thread nullguard
 
 CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) \
            $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
