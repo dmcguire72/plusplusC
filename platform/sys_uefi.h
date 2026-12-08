@@ -95,9 +95,9 @@ long   __uefi_net_getpeername(int s, void *addr, unsigned int *len);
 long   __uefi_net_shutdown(int s, int how);
 long   __uefi_net_close(int s);
 
-void   __uefi_exit(int status) XXC_NORETURN;
-void   __uefi_halt(int status) XXC_NORETURN;
-void   __uefi_halt_msg(const char *msg) XXC_NORETURN;
+void  XXC_NORETURN __uefi_exit(int status) ;
+void  XXC_NORETURN __uefi_halt(int status);
+void  XXC_NORETURN __uefi_halt_msg(const char *msg);
 
 typedef enum {
     XXC_EFI_RESET_COLD, // EfiResetCold
@@ -110,6 +110,6 @@ XXC_STATIC_ASSERT((int)XXC_EFI_RESET_COLD == (int)EfiResetCold, "XXC_EFI_RESET_C
 XXC_STATIC_ASSERT((int)XXC_EFI_RESET_WARM == (int)EfiResetWarm, "XXC_EFI_RESET_WARM is not EfiResetWarm");
 XXC_STATIC_ASSERT((int)XXC_EFI_RESET_SHUTDOWN == (int)EfiResetShutdown, "XXC_EFI_RESET_SHUTDOWN is not EfiResetShutdown");
 
-void   __uefi_poweroff(xxc_efi_poweroff_t type) XXC_NORETURN;
+void  XXC_NORETURN __uefi_poweroff(xxc_efi_poweroff_t type);
 
 #endif
