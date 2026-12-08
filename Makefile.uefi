@@ -145,8 +145,14 @@ out/%.EFI: out/app_%.o $(DISPLAY_OBJ) $(CRT_OBJS)
 out/BOOTX64.EFI: out/app_$(APP).o $(DISPLAY_OBJ) $(APP_EXTRA_OBJS) $(CRT_OBJS)
 	$(LINK) $^ /out:$@
 
+out/%.img: out/%.EFI scripts/mkimage.sh
+	sh scripts/mkimage.sh $< $@
+
 out/disk.img: out/BOOTX64.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh out/BOOTX64.EFI $@
+
+out/test.img: out/uefi-test.EFI scripts/mkimage.sh
+	sh scripts/mkimage.sh out/uefi-test.EFI $@
 
 img: out/disk.img
 
@@ -157,7 +163,7 @@ iso: out/disk.iso
 
 QEMU_MEM   ?= 128
 QEMU_EXTRA =
-QEMU_BOOT  ?= -kernel out/BOOTX64.EFI
+QEMU_BOOT  ?= -drive format=raw,file=out/disk.img
 
 define run_qemu
 @test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir"; exit 1; }
@@ -168,15 +174,15 @@ qemu-system-x86_64 -machine q35 -m $(QEMU_MEM) -vga std $(QEMU_EXTRA) \
   $(QEMU_BOOT) $(QEMU_DEVICES) $(QEMU_FLAGS)
 endef
 
-run: out/BOOTX64.EFI
+run: out/disk.img
 	$(run_qemu)
 
-test: QEMU_BOOT = -kernel out/uefi-test.EFI
-test: out/uefi-test.EFI
+test: QEMU_BOOT = -drive format=raw,file=out/test.img
+test: out/test.img
 	$(run_qemu)
 
-game: QEMU_BOOT = -kernel out/BOOTX64.EFI
-game: out/BOOTX64.EFI
+game: QEMU_BOOT = -drive format=raw,file=out/disk.img
+game: out/disk.img
 	$(run_qemu)
 
 BOOT_INI          = out/boot.ini
