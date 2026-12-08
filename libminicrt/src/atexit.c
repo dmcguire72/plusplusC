@@ -70,6 +70,10 @@ int atexit(atexit_func_t func)
 
 XXC_NORETURN void exit(int status)
 {
+#ifdef __UEFI__
+    if (__uefi_smp != nullptr && __uefi_smp->on_ap())
+        __uefi_smp->ap_exit(status);
+#endif
     __crt_lock_acquire(&g_atexit_lock);
     /* GCOV_EXCL_START */
     if (g_exiting)

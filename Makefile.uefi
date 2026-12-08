@@ -65,9 +65,9 @@ COMPILE_C   = $(CC) $(CFLAGS) -c $< -o $@
 COMPILE_PPC = $(CC) $(CFLAGS) -x c -c $< -o $@
 
 CRT_SRCS  = str mem dstr iarr parr map alloc atexit format cio clock path \
-            stackprot chkstk sock
+            stackprot chkstk sock thread
 XXC_SRCS  = class stream FileStream FSPath MemoryStream Map argparse app
-PLAT_SRCS = crt0 console fs clock fbcache sys net
+PLAT_SRCS = crt0 console fs clock fbcache sys net smp thread
 
 CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) \
            $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
@@ -95,7 +95,7 @@ QEMU_DEVICES += $(QEMU_NET)
 CRT_OBJS   += out/xxc_socket.o
 endif
 
-out/crt_sock.o out/uefi_net.o: CFLAGS += -ffunction-sections -fdata-sections
+out/crt_sock.o out/uefi_net.o out/crt_thread.o out/uefi_smp.o out/uefi_thread.o: CFLAGS += -ffunction-sections -fdata-sections
 
 all: out/BOOTX64.EFI
 

@@ -5,6 +5,8 @@
 #include "../sys_uefi.h"
 #include <parr.h>
 
+const xxc_smp_hooks_t *volatile __uefi_smp = nullptr;
+
 typedef struct SizedString {
     const char *data;
     size_t size;
@@ -25,6 +27,12 @@ void __uefi_poweroff(xxc_efi_poweroff_t type) // matches EfiResetType enum in UE
 
 void __uefi_exit(int status)
 {
+    if (__uefi_smp != nullptr)
+    {
+        if (__uefi_smp->on_ap()) __uefi_smp->ap_fatal(status);
+        __uefi_smp->shutdown();
+    }
+
     EFI_STATUS st = (status == 0)
         ? EFI_SUCCESS
         : EFIERR((UINTN)(status > 0 ? (unsigned int)status : 1u));
@@ -42,5 +50,15 @@ void __uefi_halt(int status)
         char msg[37] = "\nprogram exited with non-zero status\n";
         __uefi_write(msg, sizeof(msg), 1);
     }
+    for (;;) __asm__ volatile("hlt");
+}
+
+void __uefi_halt_msg(const char *str)
+{
+    const char *p = str;
+    while (*p) {
+        p++;
+    }
+    __uefi_write(str, (size_t)(p - str), 1);
     for (;;) __asm__ volatile("hlt");
 }

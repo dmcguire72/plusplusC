@@ -112,4 +112,25 @@ XXC_STATIC_ASSERT((int)XXC_EFI_RESET_SHUTDOWN == (int)EfiResetShutdown, "XXC_EFI
 
 void  XXC_NORETURN __uefi_poweroff(xxc_efi_poweroff_t type);
 
+typedef struct {
+    bool (*on_ap)(void);
+    void (*ap_write)(const char *s, size_t n, unsigned int stream);
+    void (*drain)(void);
+    void (*poll)(void);
+    void (*shutdown)(void);
+    void (*ap_exit)(int status);
+    void (*ap_fatal)(int status);
+    void (*ap_alloc_denied)(const char *what);
+} xxc_smp_hooks_t;
+
+extern const xxc_smp_hooks_t *volatile __uefi_smp;
+void   __uefi_smp_hooks_install(void);
+void   __uefi_write_direct(const char *s, size_t n, unsigned int stream);
+u64    __uefi_monotonic_ns(void);
+u64    __uefi_tsc_hz(void);
+
+static inline bool __uefi_on_ap(void) { return __uefi_smp != nullptr && __uefi_smp->on_ap(); }
+
+#include "uefi/smp.h"
+
 #endif

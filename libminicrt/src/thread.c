@@ -604,4 +604,51 @@ void thread_exit(void *retval)
 void thread_yield(void) { SwitchToThread(); }
 void thread_sleep_ms(u32 ms) { Sleep(ms); }
 
+#elif defined(__UEFI__)
+
+#include <sys_uefi.h>
+
+void *tls_get(tls_key_t key)
+{
+    if (key >= TLS_KEYS_MAX) return nullptr;
+    struct xxc_thread *t = __uefi_smp_current();
+    if (t->tls_gens[key] != atomic_u32_load_explicit(&g_keys[key].gen, ATOMIC_ACQUIRE))
+        return nullptr;
+    return t->tls_values[key];
+}
+
+int tls_set(tls_key_t key, void *value)
+{
+    if (key >= TLS_KEYS_MAX || !g_keys[key].used) return THREAD_INVAL;
+    struct xxc_thread *t = __uefi_smp_current();
+    t->tls_gens[key] = atomic_u32_load_explicit(&g_keys[key].gen, ATOMIC_ACQUIRE);
+    t->tls_values[key] = value;
+    return THREAD_SUCCESS;
+}
+
+void __xxc_tls_thread_exit(struct xxc_thread *t)
+{
+    for (int round = 0; round < 4; round++)
+    {
+        bool ran = false;
+        for (u32 k = 0; k < TLS_KEYS_MAX; k++)
+        {
+            void (*dtor)(void *) = nullptr;
+            __crt_lock_acquire(&g_key_lock);
+            if (g_keys[k].used && t->tls_gens[k] == atomic_u32_load(&g_keys[k].gen))
+                dtor = g_keys[k].dtor;
+            __crt_lock_release(&g_key_lock);
+
+            void *v = t->tls_values[k];
+            if (dtor && v)
+            {
+                t->tls_values[k] = nullptr;
+                dtor(v);
+                ran = true;
+            }
+        }
+        if (!ran) break;
+    }
+}
+
 #endif

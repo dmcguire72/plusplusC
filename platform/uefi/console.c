@@ -7,6 +7,16 @@
 
 void __uefi_write(const char *s, size_t n, unsigned int stream)
 {
+    if (__uefi_smp != nullptr)
+    {
+        if (__uefi_smp->on_ap()) { __uefi_smp->ap_write(s, n, stream); return; }
+        __uefi_smp->drain();
+    }
+    __uefi_write_direct(s, n, stream);
+}
+
+void __uefi_write_direct(const char *s, size_t n, unsigned int stream)
+{
     EFI_SIMPLE_TEXT_OUTPUT *out = stream ? __uefi_st->StdErr : __uefi_st->ConOut;
     if (out == nullptr || n == 0) return;
 
@@ -42,6 +52,12 @@ int __uefi_getchar(void)
         }
         if (st != EFI_NOT_READY) return -1;
 
+        if (__uefi_smp != nullptr)
+        {
+            __uefi_smp->poll();
+            __uefi_st->BootServices->Stall(2000);
+            continue;
+        }
         UINTN idx;
         __uefi_st->BootServices->WaitForEvent(1, &in->WaitForKey, &idx);
     }
