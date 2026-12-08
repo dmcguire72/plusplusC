@@ -62,6 +62,11 @@ u64 __uefi_unix_time(void)
     return secs > 0 ? (u64)secs : 0;
 }
 
+u64 __uefi_tsc_hz(void)
+{
+    return g_tsc_hz;
+}
+
 u64 __uefi_monotonic_ns(void)
 {
     if (!g_tsc_hz)
