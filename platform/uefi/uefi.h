@@ -2602,6 +2602,72 @@ struct EFI_ACPI_TABLE_PROTOCOL {
     );
 };
 
+#define EFI_MP_SERVICES_PROTOCOL_GUID \
+    { 0x3fdda605, 0xa76e, 0x4f46, { 0xad, 0x29, 0x12, 0xf4, 0x53, 0x1b, 0x3d, 0x08 } }
+
+#define PROCESSOR_AS_BSP_BIT         0x00000001U
+#define PROCESSOR_ENABLED_BIT        0x00000002U
+#define PROCESSOR_HEALTH_STATUS_BIT  0x00000004U
+
+typedef struct { UINT32 Package; UINT32 Core; UINT32 Thread; } EFI_CPU_PHYSICAL_LOCATION;
+typedef struct { UINT32 Package; UINT32 Module; UINT32 Tile; UINT32 Die; UINT32 Core; UINT32 Thread; } EFI_CPU_PHYSICAL_LOCATION2;
+
+typedef struct {
+    UINT64                     ProcessorId;
+    UINT32                     StatusFlag;
+    EFI_CPU_PHYSICAL_LOCATION  Location;
+    EFI_CPU_PHYSICAL_LOCATION2 ExtendedLocation;
+} EFI_PROCESSOR_INFORMATION;
+
+typedef void (EFIAPI *EFI_AP_PROCEDURE)(void *Buffer);
+
+typedef struct EFI_MP_SERVICES_PROTOCOL EFI_MP_SERVICES_PROTOCOL;
+struct EFI_MP_SERVICES_PROTOCOL {
+    EFI_STATUS (EFIAPI *GetNumberOfProcessors)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        UINTN *NumberOfProcessors,
+        UINTN *NumberOfEnabledProcessors
+    );
+    EFI_STATUS (EFIAPI *GetProcessorInfo)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        UINTN ProcessorNumber,
+        EFI_PROCESSOR_INFORMATION *ProcessorInfoBuffer
+    );
+    EFI_STATUS (EFIAPI *StartupAllAPs)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        EFI_AP_PROCEDURE Procedure,
+        BOOLEAN SingleThread,
+        EFI_EVENT WaitEvent,
+        UINTN TimeoutInMicroseconds,
+        void *ProcedureArgument,
+        UINTN **FailedCpuList
+    );
+    EFI_STATUS (EFIAPI *StartupThisAP)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        EFI_AP_PROCEDURE Procedure,
+        UINTN ProcessorNumber,
+        EFI_EVENT WaitEvent,
+        UINTN TimeoutInMicroseconds,
+        void *ProcedureArgument,
+        BOOLEAN *Finished
+    );
+    EFI_STATUS (EFIAPI *SwitchBSP)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        UINTN ProcessorNumber,
+        BOOLEAN EnableOldBSP
+    );
+    EFI_STATUS (EFIAPI *EnableDisableAP)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        UINTN ProcessorNumber,
+        BOOLEAN EnableAP,
+        UINT32 *HealthFlag
+    );
+    EFI_STATUS (EFIAPI *WhoAmI)(
+        EFI_MP_SERVICES_PROTOCOL *This,
+        UINTN *ProcessorNumber
+    );
+};
+
 #define EFI_TIMESTAMP_PROTOCOL_GUID \
     { 0xafbfde41, 0x2e6e, 0x4262, { 0xba, 0x65, 0x62, 0xb9, 0x23, 0x6e, 0x54, 0x95 } }
 
