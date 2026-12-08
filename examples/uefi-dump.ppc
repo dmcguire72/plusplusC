@@ -2400,7 +2400,7 @@ static void sec_summary(void)
     section("CRT Support");
     bool spec2 = ST->Hdr.Revision >= EFI_2_00_SYSTEM_TABLE_REVISION;
     bool core = spec2 && ST->ConOut && ST->ConIn && g_rt_time_ok && g_nvolumes > 0;
-    ROW("Core runtime", "%s   (console, files, clock)\n", core ? "READY" : "NOT READY");
+    ROW("Core runtime", "%s\n", core ? "READY" : "NOT READY");
     if (!spec2)           out("      firmware reports a pre-2.0 specification revision\n");
     if (!g_rt_time_ok)    out("      GetTime failed: clock functions will not work\n");
     if (g_nvolumes == 0)  out("      no Simple File System volume found\n");
