@@ -1,0 +1,2493 @@
+// ++C C Runtime Library (libminicrt) | Example
+// Copyright 2026 Daniel McGuire
+// Licensed under the MIT License
+
+#include <parr.h>
+#include <def.h>
+#include <cio.h>
+#include <str.h>
+#include <mem.h>
+#include <sys_uefi.h>
+
+typedef unsigned long long ull;
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+static EFI_SYSTEM_TABLE     *ST;
+static EFI_BOOT_SERVICES    *BS;
+static EFI_RUNTIME_SERVICES *RT;
+
+static void *xalloc(UINTN n)
+{
+    void *p = nullptr;
+    if (BS->AllocatePool(EfiLoaderData, n ? n : 1, &p) != EFI_SUCCESS) return nullptr;
+    memset(p, 0, n ? n : 1);
+    return p;
+}
+
+static void xfree(void *p) { if (p) BS->FreePool(p); }
+
+static char  *g_log;
+static size_t g_log_len, g_log_cap;
+
+static void log_put(const char *s, size_t n)
+{
+    if (g_log_len + n + 1 > g_log_cap)
+    {
+        size_t cap = g_log_cap ? g_log_cap : 65536;
+        while (g_log_len + n + 1 > cap) cap *= 2;
+        char *nb = xalloc(cap);
+        if (!nb) return;
+        if (g_log) { memcpy(nb, g_log, g_log_len); xfree(g_log); }
+        g_log = nb;
+        g_log_cap = cap;
+    }
+    memcpy(g_log + g_log_len, s, n);
+    g_log_len += n;
+}
+
+static int  g_cols = 80, g_rows = 25, g_line, g_col;
+#ifdef SYSINFO_NOPAUSE
+static bool g_pause = false;
+#else
+static bool g_pause = true;
+#endif
+
+static void con_size(void)
+{
+    UINTN c = 80, r = 25;
+    EFI_SIMPLE_TEXT_OUTPUT *o = ST->ConOut;
+    if (o && o->Mode && o->QueryMode(o, (UINTN)o->Mode->Mode, &c, &r) == EFI_SUCCESS && c > 0 && r > 1)
+    {
+        g_cols = (int)c;
+        g_rows = (int)r;
+    }
+}
+
+static void pause_prompt(void)
+{
+    static const char msg[] = "-- more: any key = next page, q = run to end --";
+    __uefi_write(msg, sizeof(msg) - 1, 0);
+    int c = __uefi_getchar();
+    char blank[sizeof(msg)];
+    memset(blank, ' ', sizeof(blank));
+    __uefi_write("\r", 1, 0);
+    __uefi_write(blank, sizeof(msg) - 1, 0);
+    __uefi_write("\r", 1, 0);
+    if (c == 'q' || c == 'Q' || c < 0) g_pause = false;
+    g_line = 0;
+}
+
+static void emit(const char *s, size_t n)
+{
+    size_t i = 0;
+    while (i < n)
+    {
+        size_t j = i;
+        while (j < n && s[j] != '\n') j++;
+        size_t seg = j - i;
+
+        if (seg)
+        {
+            log_put(s + i, seg);
+            __uefi_write(s + i, seg, 0);
+            g_col += (int)seg;
+            while (g_col > g_cols) { g_col -= g_cols; g_line++; }
+        }
+        if (j < n)
+        {
+            log_put("\r\n", 2);
+            __uefi_write("\n", 1, 0);
+            g_col = 0;
+            g_line++;
+            if (g_pause && g_line >= g_rows - 1) pause_prompt();
+            j++;
+        }
+        i = j;
+    }
+}
+
+XXC_PRINTF_VALIDATE(1, 2)
+static void out(const char *fmt, ...)
+{
+    char buf[1024];
+    va_list ap;
+    __builtin_va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+    __builtin_va_end(ap);
+    if (n < 0) return;
+    if ((size_t)n >= sizeof(buf)) n = (int)sizeof(buf) - 1;
+    emit(buf, (size_t)n);
+}
+
+static void section(const char *title)
+{
+    char bar[96];
+    int pad = 72 - (int)strlen(title);
+    if (pad < 3) pad = 3;
+    memset(bar, '=', (size_t)pad);
+    bar[pad] = 0;
+    out("\n=== %s %s\n", title, bar);
+}
+
+#define ROW(label, ...) do { out("  %-26s ", label); out(__VA_ARGS__); } while (0)
+
+static const char *yn(bool b) { return b ? "yes" : "no"; }
+
+static const char *w2a(const CHAR16 *s)
+{
+    static char bufs[8][192];
+    static int idx;
+    char *b = bufs[idx++ & 7];
+    size_t i = 0;
+    if (!s) { b[0] = 0; return b; }
+    for (; s[i] && i < 191; i++) b[i] = (s[i] >= 0x20 && s[i] < 0x7f) ? (char)s[i] : '?';
+    b[i] = 0;
+    return b;
+}
+
+static const char *gstr(const EFI_GUID *g)
+{
+    static char bufs[6][40];
+    static int idx;
+    char *b = bufs[idx++ % 6];
+    snprintf(b, 40, "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+             (unsigned)g->Data1, (unsigned)g->Data2, (unsigned)g->Data3,
+             g->Data4[0], g->Data4[1], g->Data4[2], g->Data4[3],
+             g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
+    return b;
+}
+
+static const char *fsz(u64 bytes)
+{
+    static char bufs[6][28];
+    static int idx;
+    static const char *unit[] = { "B", "KiB", "MiB", "GiB", "TiB", "PiB" };
+    char *o = bufs[idx++ % 6];
+    int k = 0;
+    u64 whole = bytes, rem = 0;
+    while (whole >= 1024 && k < 5) { rem = whole % 1024; whole /= 1024; k++; }
+    if (k == 0) snprintf(o, 28, "%llu B", (ull)bytes);
+    else        snprintf(o, 28, "%llu.%llu %s", (ull)whole, (ull)(rem * 10 / 1024), unit[k]);
+    return o;
+}
+
+static const char *revstr(u32 r)
+{
+    static char bufs[4][16];
+    static int idx;
+    char *o = bufs[idx++ & 3];
+    unsigned maj = r >> 16, minr = (r & 0xFFFF) / 10, patch = (r & 0xFFFF) % 10;
+    if (patch) snprintf(o, 16, "%u.%u.%u", maj, minr, patch);
+    else       snprintf(o, 16, "%u.%u", maj, minr);
+    return o;
+}
+
+static const char *mac_str(const u8 *m, unsigned n)
+{
+    static char bufs[4][100];
+    static int idx;
+    char *o = bufs[idx++ & 3];
+    size_t p = 0;
+    if (n > 32) n = 32;
+    for (unsigned i = 0; i < n; i++)
+        p += (size_t)snprintf(o + p, 100 - p, i ? ":%02x" : "%02x", m[i]);
+    if (n == 0) o[0] = 0;
+    return o;
+}
+
+static const char *ip4_str(const u8 *a)
+{
+    static char bufs[6][20];
+    static int idx;
+    char *o = bufs[idx++ % 6];
+    snprintf(o, 20, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+    return o;
+}
+
+static const char *stat(EFI_STATUS s)
+{
+    static char bufs[4][28];
+    static int idx;
+    switch (s)
+    {
+        case EFI_SUCCESS:             return "SUCCESS";
+        case EFI_LOAD_ERROR:          return "LOAD_ERROR";
+        case EFI_INVALID_PARAMETER:   return "INVALID_PARAMETER";
+        case EFI_UNSUPPORTED:         return "UNSUPPORTED";
+        case EFI_BAD_BUFFER_SIZE:     return "BAD_BUFFER_SIZE";
+        case EFI_BUFFER_TOO_SMALL:    return "BUFFER_TOO_SMALL";
+        case EFI_NOT_READY:           return "NOT_READY";
+        case EFI_DEVICE_ERROR:        return "DEVICE_ERROR";
+        case EFI_WRITE_PROTECTED:     return "WRITE_PROTECTED";
+        case EFI_OUT_OF_RESOURCES:    return "OUT_OF_RESOURCES";
+        case EFI_VOLUME_CORRUPTED:    return "VOLUME_CORRUPTED";
+        case EFI_VOLUME_FULL:         return "VOLUME_FULL";
+        case EFI_NO_MEDIA:            return "NO_MEDIA";
+        case EFI_MEDIA_CHANGED:       return "MEDIA_CHANGED";
+        case EFI_NOT_FOUND:           return "NOT_FOUND";
+        case EFI_ACCESS_DENIED:       return "ACCESS_DENIED";
+        case EFI_NO_RESPONSE:         return "NO_RESPONSE";
+        case EFI_NO_MAPPING:          return "NO_MAPPING";
+        case EFI_TIMEOUT:             return "TIMEOUT";
+        case EFI_NOT_STARTED:         return "NOT_STARTED";
+        case EFI_ALREADY_STARTED:     return "ALREADY_STARTED";
+        case EFI_ABORTED:             return "ABORTED";
+        case EFI_INCOMPATIBLE_VERSION:return "INCOMPATIBLE_VERSION";
+        case EFI_SECURITY_VIOLATION:  return "SECURITY_VIOLATION";
+        default: break;
+    }
+    char *o = bufs[idx++ & 3];
+    snprintf(o, 28, "0x%llx", (ull)s);
+    return o;
+}
+
+static u16 rd16(const void *p) { u16 v; memcpy(&v, p, 2); return v; }
+static u32 rd32(const void *p) { u32 v; memcpy(&v, p, 4); return v; }
+static u64 rd64(const void *p) { u64 v; memcpy(&v, p, 8); return v; }
+
+static void hexline(const u8 *p, size_t n)
+{
+    for (size_t i = 0; i < n; i++) out("%02x ", p[i]);
+}
+
+static EFI_DEVICE_PATH_TO_TEXT_PROTOCOL *g_dptt;
+
+static const char *dp_text(EFI_DEVICE_PATH_PROTOCOL *dp)
+{
+    static char bufs[4][220];
+    static int idx;
+    char *o = bufs[idx++ & 3];
+    o[0] = 0;
+    if (!dp) return o;
+    if (!g_dptt) return "(no DevicePathToText)";
+    CHAR16 *t = g_dptt->ConvertDevicePathToText(dp, FALSE, FALSE);
+    if (!t) return o;
+    size_t i = 0;
+    for (; t[i] && i < 218; i++) o[i] = (t[i] >= 0x20 && t[i] < 0x7f) ? (char)t[i] : '?';
+    o[i] = 0;
+    BS->FreePool(t);
+    return o;
+}
+
+static EFI_HANDLE *handles_of(const EFI_GUID *g, UINTN *n)
+{
+    EFI_HANDLE *h = nullptr;
+    *n = 0;
+    if (BS->LocateHandleBuffer(ByProtocol, (EFI_GUID *)g, nullptr, n, &h) != EFI_SUCCESS || !h)
+    {
+        *n = 0;
+        return nullptr;
+    }
+    return h;
+}
+
+static void *proto_on(EFI_HANDLE h, const EFI_GUID *g)
+{
+    void *p = nullptr;
+    if (!h || BS->HandleProtocol(h, (EFI_GUID *)g, &p) != EFI_SUCCESS) return nullptr;
+    return p;
+}
+
+static void *proto_any(const EFI_GUID *g)
+{
+    void *p = nullptr;
+    if (BS->LocateProtocol((EFI_GUID *)g, nullptr, &p) != EFI_SUCCESS) return nullptr;
+    return p;
+}
+
+static const char *handle_dp(EFI_HANDLE h)
+{
+    static EFI_GUID g = EFI_DEVICE_PATH_PROTOCOL_GUID;
+    return dp_text(proto_on(h, &g));
+}
+
+typedef struct { const char *name; EFI_GUID guid; } KnownGuid;
+
+#define G_(n, ...) { n, __VA_ARGS__ }
+
+static const EFI_GUID GUID_TCG2        = { 0x607f766c, 0x7455, 0x42be, { 0x93, 0x0b, 0xe4, 0xd7, 0x6d, 0xb2, 0x72, 0x0f } };
+static const EFI_GUID GUID_TCG1        = { 0xf541796d, 0xa62e, 0x4954, { 0xa7, 0x75, 0x95, 0x84, 0xf6, 0x1b, 0x9c, 0xdd } };
+static const EFI_GUID GUID_USBIO       = { 0x2b2f68d6, 0x0cd2, 0x44cf, { 0x8e, 0x8b, 0xbb, 0xa2, 0x0b, 0x1b, 0x5b, 0x75 } };
+static const EFI_GUID GUID_USB2HC      = { 0x3e745226, 0x9818, 0x45b6, { 0xa2, 0xac, 0xd7, 0xcd, 0x0e, 0x8b, 0xa2, 0xbc } };
+static const EFI_GUID GUID_PCIRB       = { 0x2f707ebb, 0x4a1a, 0x11d4, { 0x9a, 0x38, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
+static const EFI_GUID GUID_NVME        = { 0x52c78312, 0x8edc, 0x4233, { 0x98, 0xf2, 0x1a, 0x1a, 0xa5, 0xe3, 0x88, 0xa5 } };
+static const EFI_GUID GUID_ATAPT       = { 0x1d3de7f0, 0x0807, 0x424f, { 0xaa, 0x69, 0x11, 0xa5, 0x4e, 0x19, 0xa4, 0x6f } };
+static const EFI_GUID GUID_SCSIPT      = { 0x143b7632, 0xb81b, 0x4cb7, { 0xab, 0xd3, 0xb6, 0x25, 0xa5, 0xb9, 0xbf, 0xfe } };
+static const EFI_GUID GUID_SDMMC       = { 0x716ef0d9, 0xff83, 0x4f69, { 0x81, 0xe9, 0x51, 0x8b, 0xd3, 0x9a, 0x8e, 0x70 } };
+static const EFI_GUID GUID_HIIDB       = { 0xef9fc172, 0xa1b2, 0x4693, { 0xb3, 0x27, 0x6d, 0x32, 0xfc, 0x41, 0x60, 0x42 } };
+static const EFI_GUID GUID_HIISTR      = { 0x0fd96974, 0x23aa, 0x4cdc, { 0xb9, 0xcb, 0x98, 0xd1, 0x77, 0x50, 0x32, 0x2a } };
+static const EFI_GUID GUID_HIIFONT     = { 0xe9ca4775, 0x8657, 0x47fc, { 0x97, 0xe7, 0x7e, 0xd6, 0x5a, 0x08, 0x43, 0x24 } };
+static const EFI_GUID GUID_HIICFG      = { 0x587e72d7, 0xcc50, 0x4f79, { 0x82, 0x09, 0xca, 0x29, 0x1f, 0xc1, 0xa1, 0x0f } };
+static const EFI_GUID GUID_UCOLL2      = { 0xa4c751fc, 0x23ae, 0x4c3e, { 0x92, 0xe9, 0x49, 0x64, 0xcf, 0x63, 0xf3, 0x49 } };
+static const EFI_GUID GUID_SHELL       = { 0x6302d008, 0x7f9b, 0x4f30, { 0x87, 0xac, 0x60, 0xc9, 0xfe, 0xf5, 0xda, 0x4e } };
+static const EFI_GUID GUID_HASH2       = { 0x55b1d734, 0xc5e1, 0x49db, { 0x96, 0x47, 0xb1, 0x6a, 0xfb, 0x0e, 0x30, 0x5b } };
+static const EFI_GUID GUID_SMBIOSP     = { 0x03583ff6, 0xcb36, 0x4940, { 0x94, 0x7e, 0xb9, 0xb3, 0x9f, 0x4a, 0xfa, 0xf7 } };
+static const EFI_GUID GUID_HTTPSB      = { 0xbdc8e6af, 0xd9bc, 0x4379, { 0xa7, 0x2a, 0xe0, 0xc4, 0xe7, 0x5d, 0xae, 0x1c } };
+static const EFI_GUID GUID_HTTP        = { 0x7a59b29b, 0x910b, 0x4171, { 0x82, 0x42, 0xa8, 0x5a, 0x0d, 0xf2, 0x5b, 0x5b } };
+static const EFI_GUID GUID_TLSSB       = { 0x952cb795, 0xff36, 0x48cf, { 0xa2, 0x49, 0x4d, 0xf4, 0x86, 0xd6, 0xab, 0x8d } };
+static const EFI_GUID GUID_TLS         = { 0x00ca959f, 0x6cfa, 0x4db1, { 0x95, 0xbc, 0xe4, 0x6c, 0x47, 0x51, 0x43, 0x90 } };
+static const EFI_GUID GUID_DNS4SB      = { 0xb625b186, 0xe063, 0x44f7, { 0x89, 0x05, 0x6a, 0x74, 0xdc, 0x6f, 0x52, 0xb4 } };
+static const EFI_GUID GUID_DHCP6SB     = { 0x9fb9a8a1, 0x2f4a, 0x43a6, { 0x88, 0x9c, 0xd0, 0xf7, 0xb6, 0xc4, 0x7a, 0xd5 } };
+static const EFI_GUID GUID_MTFTP4SB    = { 0x2fe800be, 0x8f01, 0x4aa6, { 0x94, 0x6b, 0xd7, 0x13, 0x88, 0xe1, 0x83, 0x3f } };
+static const EFI_GUID GUID_UGA         = { 0x982c298b, 0xf4fa, 0x41cb, { 0xb8, 0x38, 0x77, 0xaa, 0x68, 0x8f, 0xb8, 0x39 } };
+static const EFI_GUID GUID_DBGSUP      = { 0x2755590c, 0x6f3c, 0x42fa, { 0x9e, 0xa4, 0xa3, 0xba, 0x54, 0x3c, 0xda, 0x25 } };
+static const EFI_GUID GUID_EBC         = { 0x13ac6dd1, 0x73d0, 0x11d4, { 0xb0, 0x6b, 0x00, 0xaa, 0x00, 0xbd, 0x6d, 0xe7 } };
+static const EFI_GUID GUID_PXE         = { 0x03c4e603, 0xac28, 0x11d3, { 0x9a, 0x2d, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
+static const EFI_GUID GUID_FMP         = { 0x86c77a67, 0x0b97, 0x4633, { 0xa1, 0x87, 0x49, 0x10, 0x4d, 0x06, 0x85, 0xc7 } };
+static const EFI_GUID GUID_ADAPTER     = { 0xe5dd1403, 0xd622, 0xc24e, { 0x84, 0x88, 0xc7, 0x1b, 0x17, 0xf5, 0xe8, 0x02 } };
+static const EFI_GUID GUID_VLAN        = { 0x9e23d768, 0xd2f3, 0x4366, { 0x9f, 0xc3, 0x3a, 0x7a, 0xba, 0x86, 0x43, 0x74 } };
+static const EFI_GUID GUID_DIAG2       = { 0x4d330321, 0x025f, 0x4aac, { 0x90, 0xd8, 0x5e, 0xd9, 0x00, 0x17, 0x3b, 0x63 } };
+static const EFI_GUID GUID_CONFIG2     = { 0xbfd7dc1d, 0x24f1, 0x40d9, { 0x82, 0xe7, 0x2e, 0x09, 0xbb, 0x6b, 0x4e, 0xbe } };
+static const EFI_GUID GUID_MNP         = { 0xf36ff770, 0xa7e1, 0x42cf, { 0x9e, 0xd2, 0x56, 0xf0, 0xf2, 0x71, 0xf4, 0x4c } };
+static const EFI_GUID GUID_ARP         = { 0xf44c00ee, 0x1f2c, 0x4a00, { 0xaa, 0x09, 0x1c, 0x9f, 0x3e, 0x08, 0x00, 0xa3 } };
+static const EFI_GUID GUID_IP4         = { 0xc51711e7, 0xb4bf, 0x404a, { 0xbf, 0xb8, 0x0a, 0x04, 0x8e, 0xf1, 0xff, 0xe4 } };
+static const EFI_GUID GUID_IP6         = { 0xec835dd3, 0xfe0f, 0x617b, { 0xa6, 0x21, 0xb3, 0x50, 0xc3, 0xe1, 0x33, 0x88 } };
+static const EFI_GUID GUID_TCP6        = { 0xec20eb79, 0x6c1a, 0x4664, { 0x9a, 0x0d, 0xd2, 0xe4, 0xcc, 0x16, 0xd6, 0x64 } };
+static const EFI_GUID GUID_DHCP4       = { 0x9d9a39d8, 0xbd42, 0x4a73, { 0xa4, 0xd5, 0x8e, 0xe9, 0x4b, 0xe1, 0x13, 0x80 } };
+static const EFI_GUID GUID_DEBUGIMG    = { 0x49152e77, 0x1ada, 0x4764, { 0xb7, 0xa2, 0x7a, 0xfe, 0xfe, 0xd9, 0x5e, 0x8b } };
+static const EFI_GUID GUID_HOBLIST     = { 0x7739f24c, 0x93d7, 0x11d4, { 0x9a, 0x3a, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } };
+static const EFI_GUID GUID_MEMTYPEINFO = { 0x4c19049f, 0x4137, 0x4dd3, { 0x9c, 0x10, 0x8b, 0x97, 0xa8, 0x3f, 0xfd, 0xfa } };
+static const EFI_GUID GUID_LZMA        = { 0xee4e5898, 0x3914, 0x4259, { 0x9d, 0x6e, 0xdc, 0x7b, 0xd7, 0x94, 0x03, 0xcf } };
+
+static const EFI_GUID GUID_MP          = EFI_MP_SERVICES_PROTOCOL_GUID;
+static const EFI_GUID GUID_DP          = EFI_DEVICE_PATH_PROTOCOL_GUID;
+static const EFI_GUID GUID_TXTIN       = EFI_SIMPLE_TEXT_INPUT_PROTOCOL_GUID;
+static const EFI_GUID GUID_TXTINEX     = EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL_GUID;
+static const EFI_GUID GUID_TXTOUT      = EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL_GUID;
+static const EFI_GUID GUID_GOP         = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+static const EFI_GUID GUID_LI          = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+static const EFI_GUID GUID_LIDP        = EFI_LOADED_IMAGE_DEVICE_PATH_PROTOCOL_GUID;
+static const EFI_GUID GUID_SFS         = EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
+static const EFI_GUID GUID_RNG         = EFI_RNG_PROTOCOL_GUID;
+static const EFI_GUID GUID_DPTT        = EFI_DEVICE_PATH_TO_TEXT_PROTOCOL_GUID;
+static const EFI_GUID GUID_DPFT        = EFI_DEVICE_PATH_FROM_TEXT_PROTOCOL_GUID;
+static const EFI_GUID GUID_DPU         = EFI_DEVICE_PATH_UTILITIES_PROTOCOL_GUID;
+static const EFI_GUID GUID_PARTINFO    = EFI_PARTITION_INFO_PROTOCOL_GUID;
+static const EFI_GUID GUID_BLKIO       = EFI_BLOCK_IO_PROTOCOL_GUID;
+static const EFI_GUID GUID_BLKIO2      = EFI_BLOCK_IO2_PROTOCOL_GUID;
+static const EFI_GUID GUID_DISKIO      = EFI_DISK_IO_PROTOCOL_GUID;
+static const EFI_GUID GUID_DISKIO2     = EFI_DISK_IO2_PROTOCOL_GUID;
+static const EFI_GUID GUID_LOADFILE    = EFI_LOAD_FILE_PROTOCOL_GUID;
+static const EFI_GUID GUID_LOADFILE2   = EFI_LOAD_FILE2_PROTOCOL_GUID;
+static const EFI_GUID GUID_PTR         = EFI_SIMPLE_POINTER_PROTOCOL_GUID;
+static const EFI_GUID GUID_ABSPTR      = EFI_ABSOLUTE_POINTER_PROTOCOL_GUID;
+static const EFI_GUID GUID_EDID_DISC   = EFI_EDID_DISCOVERED_PROTOCOL_GUID;
+static const EFI_GUID GUID_EDID_ACT    = EFI_EDID_ACTIVE_PROTOCOL_GUID;
+static const EFI_GUID GUID_EDID_OVR    = EFI_EDID_OVERRIDE_PROTOCOL_GUID;
+static const EFI_GUID GUID_SERIAL      = EFI_SERIAL_IO_PROTOCOL_GUID;
+static const EFI_GUID GUID_SNP         = EFI_SIMPLE_NETWORK_PROTOCOL_GUID;
+static const EFI_GUID GUID_DRVBIND     = EFI_DRIVER_BINDING_PROTOCOL_GUID;
+static const EFI_GUID GUID_COMPNAME2   = EFI_COMPONENT_NAME2_PROTOCOL_GUID;
+static const EFI_GUID GUID_PCIIO       = EFI_PCI_IO_PROTOCOL_GUID;
+static const EFI_GUID GUID_ACPITBL     = EFI_ACPI_TABLE_PROTOCOL_GUID;
+static const EFI_GUID GUID_TIMESTAMP   = EFI_TIMESTAMP_PROTOCOL_GUID;
+static const EFI_GUID GUID_RESETNOTE   = EFI_RESET_NOTIFICATION_PROTOCOL_GUID;
+static const EFI_GUID GUID_TCP4SB      = EFI_TCP4_SERVICE_BINDING_PROTOCOL_GUID;
+static const EFI_GUID GUID_TCP4        = EFI_TCP4_PROTOCOL_GUID;
+static const EFI_GUID GUID_UDP4SB      = EFI_UDP4_SERVICE_BINDING_PROTOCOL_GUID;
+static const EFI_GUID GUID_UDP4        = EFI_UDP4_PROTOCOL_GUID;
+static const EFI_GUID GUID_IP4CFG2     = EFI_IP4_CONFIG2_PROTOCOL_GUID;
+
+static const KnownGuid g_known[] = {
+    G_("Simple Text Input",            GUID_TXTIN),
+    G_("Simple Text Input Ex",         GUID_TXTINEX),
+    G_("Simple Text Output",           GUID_TXTOUT),
+    G_("Simple Pointer",               GUID_PTR),
+    G_("Absolute Pointer",             GUID_ABSPTR),
+    G_("Serial I/O",                   GUID_SERIAL),
+    G_("Graphics Output (GOP)",        GUID_GOP),
+    G_("UGA Draw (legacy)",            GUID_UGA),
+    G_("EDID Discovered",              GUID_EDID_DISC),
+    G_("EDID Active",                  GUID_EDID_ACT),
+    G_("EDID Override",                GUID_EDID_OVR),
+    G_("Device Path",                  GUID_DP),
+    G_("Device Path To Text",          GUID_DPTT),
+    G_("Device Path From Text",        GUID_DPFT),
+    G_("Device Path Utilities",        GUID_DPU),
+    G_("Loaded Image",                 GUID_LI),
+    G_("Loaded Image Device Path",     GUID_LIDP),
+    G_("Driver Binding",               GUID_DRVBIND),
+    G_("Component Name 2",             GUID_COMPNAME2),
+    G_("Driver Diagnostics 2",         GUID_DIAG2),
+    G_("Driver Configuration 2",       GUID_CONFIG2),
+    G_("EBC Interpreter",              GUID_EBC),
+    G_("Debug Support",                GUID_DBGSUP),
+    G_("Simple File System",           GUID_SFS),
+    G_("Block I/O",                    GUID_BLKIO),
+    G_("Block I/O 2",                  GUID_BLKIO2),
+    G_("Disk I/O",                     GUID_DISKIO),
+    G_("Disk I/O 2",                   GUID_DISKIO2),
+    G_("Partition Info",               GUID_PARTINFO),
+    G_("Load File",                    GUID_LOADFILE),
+    G_("Load File 2",                  GUID_LOADFILE2),
+    G_("NVMe Pass Thru",               GUID_NVME),
+    G_("ATA Pass Thru",                GUID_ATAPT),
+    G_("Ext SCSI Pass Thru",           GUID_SCSIPT),
+    G_("SD/MMC Pass Thru",             GUID_SDMMC),
+    G_("PCI I/O",                      GUID_PCIIO),
+    G_("PCI Root Bridge I/O",          GUID_PCIRB),
+    G_("USB I/O",                      GUID_USBIO),
+    G_("USB2 Host Controller",         GUID_USB2HC),
+    G_("Simple Network (SNP)",         GUID_SNP),
+    G_("Managed Network (MNP)",        GUID_MNP),
+    G_("ARP",                          GUID_ARP),
+    G_("IPv4",                         GUID_IP4),
+    G_("IPv6",                         GUID_IP6),
+    G_("IP4 Config2",                  GUID_IP4CFG2),
+    G_("TCPv4 Service Binding",        GUID_TCP4SB),
+    G_("TCPv4",                        GUID_TCP4),
+    G_("TCPv6",                        GUID_TCP6),
+    G_("UDPv4 Service Binding",        GUID_UDP4SB),
+    G_("UDPv4",                        GUID_UDP4),
+    G_("DHCPv4",                       GUID_DHCP4),
+    G_("DHCPv6 Service Binding",       GUID_DHCP6SB),
+    G_("DNSv4 Service Binding",        GUID_DNS4SB),
+    G_("MTFTPv4 Service Binding",      GUID_MTFTP4SB),
+    G_("HTTP Service Binding",         GUID_HTTPSB),
+    G_("HTTP",                         GUID_HTTP),
+    G_("TLS Service Binding",          GUID_TLSSB),
+    G_("TLS",                          GUID_TLS),
+    G_("VLAN Config",                  GUID_VLAN),
+    G_("PXE Base Code",                GUID_PXE),
+    G_("Adapter Information",          GUID_ADAPTER),
+    G_("RNG",                          GUID_RNG),
+    G_("TCG2 (TPM 2.0)",               GUID_TCG2),
+    G_("TCG (TPM 1.2)",                GUID_TCG1),
+    G_("Hash2",                        GUID_HASH2),
+    G_("MP Services",                  GUID_MP),
+    G_("Timestamp",                    GUID_TIMESTAMP),
+    G_("Reset Notification",           GUID_RESETNOTE),
+    G_("ACPI Table",                   GUID_ACPITBL),
+    G_("SMBIOS",                       GUID_SMBIOSP),
+    G_("Firmware Management (FMP)",    GUID_FMP),
+    G_("HII Database",                 GUID_HIIDB),
+    G_("HII String",                   GUID_HIISTR),
+    G_("HII Font",                     GUID_HIIFONT),
+    G_("HII Config Routing",           GUID_HIICFG),
+    G_("Unicode Collation 2",          GUID_UCOLL2),
+    G_("UEFI Shell",                   GUID_SHELL),
+};
+
+static const char *guid_name(const EFI_GUID *g)
+{
+    for (size_t i = 0; i < ARRAY_LEN(g_known); i++)
+        if (XXC_GuidEqual(g, &g_known[i].guid)) return g_known[i].name;
+    return nullptr;
+}
+
+typedef struct { EFI_GUID g; UINTN n; } GuidCount;
+
+static GuidCount *g_census;
+static UINTN      g_census_n, g_census_handles;
+#define CENSUS_MAX 1024
+
+static void census_build(void)
+{
+    EFI_HANDLE *all = nullptr;
+    UINTN nh = 0;
+    g_census_n = g_census_handles = 0;
+    if (!g_census) g_census = xalloc(sizeof(GuidCount) * CENSUS_MAX);
+    if (!g_census) return;
+    if (BS->LocateHandleBuffer(AllHandles, nullptr, nullptr, &nh, &all) != EFI_SUCCESS || !all) return;
+    g_census_handles = nh;
+
+    for (UINTN i = 0; i < nh; i++)
+    {
+        EFI_GUID **list = nullptr;
+        UINTN cnt = 0;
+        if (BS->ProtocolsPerHandle(all[i], &list, &cnt) != EFI_SUCCESS || !list) continue;
+        for (UINTN k = 0; k < cnt; k++)
+        {
+            UINTN u = 0;
+            for (; u < g_census_n; u++)
+                if (XXC_GuidEqual(&g_census[u].g, list[k])) break;
+            if (u == g_census_n)
+            {
+                if (g_census_n >= CENSUS_MAX) continue;
+                g_census[g_census_n].g = *list[k];
+                g_census_n++;
+            }
+            g_census[u].n++;
+        }
+        BS->FreePool(list);
+    }
+    BS->FreePool(all);
+}
+
+static UINTN proto_count(const EFI_GUID *g)
+{
+    for (UINTN i = 0; i < g_census_n; i++)
+        if (XXC_GuidEqual(&g_census[i].g, g)) return g_census[i].n;
+    return 0;
+}
+
+static int g_li_col;
+
+static void list_begin(const char *indent)
+{
+    out("%s", indent);
+    g_li_col = (int)strlen(indent);
+}
+
+static void list_item(const char *s, const char *indent)
+{
+    int n = (int)strlen(s) + 1;
+    if (g_li_col + n > g_cols - 2)
+    {
+        out("\n%s", indent);
+        g_li_col = (int)strlen(indent);
+    }
+    out("%s ", s);
+    g_li_col += n;
+}
+
+static void list_end(void) { out("\n"); }
+
+static void check_hdr(const char *name, const EFI_TABLE_HEADER *h, u64 sig)
+{
+    u8 tmp[512];
+    u32 hs = h->HeaderSize, calc = 0;
+    bool crc_known = false, crc_ok = false;
+
+    if (hs >= sizeof(EFI_TABLE_HEADER) && hs <= sizeof(tmp))
+    {
+        memcpy(tmp, h, hs);
+        memset(tmp + 16, 0, 4);
+        if (BS->CalculateCrc32(tmp, hs, &calc) == EFI_SUCCESS)
+        {
+            crc_known = true;
+            crc_ok = (calc == h->CRC32);
+        }
+    }
+    out("  %-16s sig %-3s  rev %-6s  hdr %-4u  crc 0x%08x %s\n",
+        name, h->Signature == sig ? "ok" : "BAD", revstr(h->Revision), (unsigned)hs,
+        (unsigned)h->CRC32, crc_known ? (crc_ok ? "(valid)" : "(MISMATCH)") : "(not checked)");
+}
+
+typedef struct { const char *name; const void *fn; size_t off; } Svc;
+
+#define SVC(tbl, T, f) { #f, (const void *)(tbl)->f, __builtin_offsetof(T, f) }
+
+static void svc_report(const char *label, const EFI_TABLE_HEADER *h, const Svc *s, size_t n)
+{
+    size_t ok = 0;
+    for (size_t i = 0; i < n; i++)
+        if (s[i].off + sizeof(void *) <= h->HeaderSize && s[i].fn) ok++;
+
+    out("  %-16s %u/%u entries populated\n", label, (unsigned)ok, (unsigned)n);
+    for (size_t i = 0; i < n; i++)
+    {
+        bool in = s[i].off + sizeof(void *) <= h->HeaderSize;
+        if (!in)        out("      %-34s not part of this table revision\n", s[i].name);
+        else if (!s[i].fn) out("      %-34s NULL\n", s[i].name);
+    }
+}
+
+static void sec_firmware(void)
+{
+    section("FIRMWARE / UEFI");
+    ROW("Vendor", "%s\n", w2a(ST->FirmwareVendor));
+    ROW("Firmware revision", "0x%08x (%u)\n", (unsigned)ST->FirmwareRevision, (unsigned)ST->FirmwareRevision);
+    ROW("UEFI specification", "%s   (system table revision 0x%08x)\n", revstr(ST->Hdr.Revision), (unsigned)ST->Hdr.Revision);
+    ROW("Boot Services revision", "%s\n", revstr(BS->Hdr.Revision));
+    ROW("Runtime Services revision", "%s\n", revstr(RT->Hdr.Revision));
+    ROW("Architecture of this image", "x86_64 (PE32+ / EFI application)\n");
+    ROW("Configuration tables", "%u\n", (unsigned)ST->NumberOfTableEntries);
+    ROW("Handles in database", "%u\n", (unsigned)g_census_handles);
+    ROW("Console handles", "in=%p out=%p err=%p\n", ST->ConsoleInHandle, ST->ConsoleOutHandle, ST->StandardErrorHandle);
+
+    out("\n  Table headers\n");
+    check_hdr("System Table",     &ST->Hdr, EFI_SYSTEM_TABLE_SIGNATURE);
+    check_hdr("Boot Services",    &BS->Hdr, EFI_BOOT_SERVICES_SIGNATURE);
+    check_hdr("Runtime Services", &RT->Hdr, EFI_RUNTIME_SERVICES_SIGNATURE);
+
+    out("\n  Service tables\n");
+    const Svc bs[] = {
+        SVC(BS, EFI_BOOT_SERVICES, RaiseTPL), SVC(BS, EFI_BOOT_SERVICES, RestoreTPL),
+        SVC(BS, EFI_BOOT_SERVICES, AllocatePages), SVC(BS, EFI_BOOT_SERVICES, FreePages),
+        SVC(BS, EFI_BOOT_SERVICES, GetMemoryMap), SVC(BS, EFI_BOOT_SERVICES, AllocatePool),
+        SVC(BS, EFI_BOOT_SERVICES, FreePool), SVC(BS, EFI_BOOT_SERVICES, CreateEvent),
+        SVC(BS, EFI_BOOT_SERVICES, SetTimer), SVC(BS, EFI_BOOT_SERVICES, WaitForEvent),
+        SVC(BS, EFI_BOOT_SERVICES, SignalEvent), SVC(BS, EFI_BOOT_SERVICES, CloseEvent),
+        SVC(BS, EFI_BOOT_SERVICES, CheckEvent), SVC(BS, EFI_BOOT_SERVICES, InstallProtocolInterface),
+        SVC(BS, EFI_BOOT_SERVICES, ReinstallProtocolInterface), SVC(BS, EFI_BOOT_SERVICES, UninstallProtocolInterface),
+        SVC(BS, EFI_BOOT_SERVICES, HandleProtocol), SVC(BS, EFI_BOOT_SERVICES, RegisterProtocolNotify),
+        SVC(BS, EFI_BOOT_SERVICES, LocateHandle), SVC(BS, EFI_BOOT_SERVICES, LocateDevicePath),
+        SVC(BS, EFI_BOOT_SERVICES, InstallConfigurationTable), SVC(BS, EFI_BOOT_SERVICES, LoadImage),
+        SVC(BS, EFI_BOOT_SERVICES, StartImage), SVC(BS, EFI_BOOT_SERVICES, Exit),
+        SVC(BS, EFI_BOOT_SERVICES, UnloadImage), SVC(BS, EFI_BOOT_SERVICES, ExitBootServices),
+        SVC(BS, EFI_BOOT_SERVICES, GetNextMonotonicCount), SVC(BS, EFI_BOOT_SERVICES, Stall),
+        SVC(BS, EFI_BOOT_SERVICES, SetWatchdogTimer), SVC(BS, EFI_BOOT_SERVICES, ConnectController),
+        SVC(BS, EFI_BOOT_SERVICES, DisconnectController), SVC(BS, EFI_BOOT_SERVICES, OpenProtocol),
+        SVC(BS, EFI_BOOT_SERVICES, CloseProtocol), SVC(BS, EFI_BOOT_SERVICES, OpenProtocolInformation),
+        SVC(BS, EFI_BOOT_SERVICES, ProtocolsPerHandle), SVC(BS, EFI_BOOT_SERVICES, LocateHandleBuffer),
+        SVC(BS, EFI_BOOT_SERVICES, LocateProtocol), SVC(BS, EFI_BOOT_SERVICES, InstallMultipleProtocolInterfaces),
+        SVC(BS, EFI_BOOT_SERVICES, UninstallMultipleProtocolInterfaces), SVC(BS, EFI_BOOT_SERVICES, CalculateCrc32),
+        SVC(BS, EFI_BOOT_SERVICES, CopyMem), SVC(BS, EFI_BOOT_SERVICES, SetMem),
+        SVC(BS, EFI_BOOT_SERVICES, CreateEventEx),
+    };
+    const Svc rt[] = {
+        SVC(RT, EFI_RUNTIME_SERVICES, GetTime), SVC(RT, EFI_RUNTIME_SERVICES, SetTime),
+        SVC(RT, EFI_RUNTIME_SERVICES, GetWakeupTime), SVC(RT, EFI_RUNTIME_SERVICES, SetWakeupTime),
+        SVC(RT, EFI_RUNTIME_SERVICES, SetVirtualAddressMap), SVC(RT, EFI_RUNTIME_SERVICES, ConvertPointer),
+        SVC(RT, EFI_RUNTIME_SERVICES, GetVariable), SVC(RT, EFI_RUNTIME_SERVICES, GetNextVariableName),
+        SVC(RT, EFI_RUNTIME_SERVICES, SetVariable), SVC(RT, EFI_RUNTIME_SERVICES, GetNextHighMonotonicCount),
+        SVC(RT, EFI_RUNTIME_SERVICES, ResetSystem), SVC(RT, EFI_RUNTIME_SERVICES, UpdateCapsule),
+        SVC(RT, EFI_RUNTIME_SERVICES, QueryCapsuleCapabilities), SVC(RT, EFI_RUNTIME_SERVICES, QueryVariableInfo),
+    };
+    svc_report("Boot Services", &BS->Hdr, bs, ARRAY_LEN(bs));
+    svc_report("Runtime Services", &RT->Hdr, rt, ARRAY_LEN(rt));
+
+    u64 mc = 0;
+    u32 hi = 0;
+    if (BS->GetNextMonotonicCount(&mc) == EFI_SUCCESS) ROW("Monotonic counter", "0x%llx\n", (ull)mc);
+    if (RT->GetNextHighMonotonicCount && RT->GetNextHighMonotonicCount(&hi) == EFI_SUCCESS)
+        ROW("High monotonic count", "0x%x\n", (unsigned)hi);
+}
+
+static void cpuid(u32 leaf, u32 sub, u32 *a, u32 *b, u32 *c, u32 *d)
+{
+    __asm__ volatile("cpuid" : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d) : "a"(leaf), "c"(sub));
+}
+
+typedef struct { const char *name; u8 reg; u8 bit; } Feat;
+
+static void feat_list(const char *title, const Feat *f, size_t n, const u32 regs[4])
+{
+    out("  %s\n", title);
+    list_begin("    ");
+    bool any = false;
+    for (size_t i = 0; i < n; i++)
+        if ((regs[f[i].reg] >> f[i].bit) & 1) { list_item(f[i].name, "    "); any = true; }
+    if (!any) out("(none)");
+    list_end();
+}
+
+static u64 g_tsc_mhz;
+static u32 g_cpu_vendor_amd, g_cpu_hypervisor;
+
+static void cache_info(u32 leaf)
+{
+    for (u32 i = 0; i < 16; i++)
+    {
+        u32 a, b, c, d;
+        cpuid(leaf, i, &a, &b, &c, &d);
+        u32 type = a & 0x1F;
+        if (type == 0) break;
+        u32 level = (a >> 5) & 7;
+        u64 ways = (b >> 22) + 1, parts = ((b >> 12) & 0x3FF) + 1, line = (b & 0xFFF) + 1, sets = (u64)c + 1;
+        const char *tn = type == 1 ? "Data" : type == 2 ? "Instruction" : type == 3 ? "Unified" : "?";
+        out("    L%u %-11s %-10s %2llu-way  %llu B lines\n", (unsigned)level, tn,
+            fsz(ways * parts * line * sets), (ull)ways, (ull)line);
+    }
+}
+
+static void sec_cpu(void)
+{
+    section("CPU");
+    u32 a, b, c, d, maxleaf;
+    char vendor[13];
+    cpuid(0, 0, &a, &b, &c, &d);
+    maxleaf = a;
+    memcpy(vendor, &b, 4); memcpy(vendor + 4, &d, 4); memcpy(vendor + 8, &c, 4);
+    vendor[12] = 0;
+    g_cpu_vendor_amd = !strcmp(vendor, "AuthenticAMD");
+
+    u32 emax = 0;
+    cpuid(0x80000000u, 0, &emax, &b, &c, &d);
+    if (emax >= 0x80000004u)
+    {
+        char brand[49];
+        for (u32 i = 0; i < 3; i++)
+        {
+            cpuid(0x80000002u + i, 0, &a, &b, &c, &d);
+            memcpy(brand + i * 16, &a, 4); memcpy(brand + i * 16 + 4, &b, 4);
+            memcpy(brand + i * 16 + 8, &c, 4); memcpy(brand + i * 16 + 12, &d, 4);
+        }
+        brand[48] = 0;
+        const char *p = brand;
+        while (*p == ' ') p++;
+        ROW("Brand", "%s\n", p);
+    }
+    ROW("Vendor ID", "%s\n", vendor);
+    ROW("Max basic / ext leaf", "0x%x / 0x%x\n", (unsigned)maxleaf, (unsigned)emax);
+
+    u32 l1[4] = {0}, l7[4] = {0}, x1[4] = {0}, x7[4] = {0};
+    cpuid(1, 0, &l1[0], &l1[1], &l1[2], &l1[3]);
+    if (maxleaf >= 7) cpuid(7, 0, &l7[0], &l7[1], &l7[2], &l7[3]);
+    if (emax >= 0x80000001u) cpuid(0x80000001u, 0, &x1[0], &x1[1], &x1[2], &x1[3]);
+    if (emax >= 0x80000007u) cpuid(0x80000007u, 0, &x7[0], &x7[1], &x7[2], &x7[3]);
+
+    u32 fam = (l1[0] >> 8) & 0xF, mod = (l1[0] >> 4) & 0xF, step = l1[0] & 0xF;
+    if (fam == 0xF) fam += (l1[0] >> 20) & 0xFF;
+    if (fam == 6 || fam >= 0xF) mod += ((l1[0] >> 16) & 0xF) << 4;
+    ROW("Family / model / step", "%u / %u / %u   (cpuid.1.eax 0x%08x)\n", (unsigned)fam, (unsigned)mod, (unsigned)step, (unsigned)l1[0]);
+    ROW("Initial APIC ID", "%u\n", (unsigned)(l1[1] >> 24));
+    if ((l1[3] >> 28) & 1) ROW("Logical CPUs / package", "%u (as reported by cpuid.1.ebx)\n", (unsigned)((l1[1] >> 16) & 0xFF));
+    if (emax >= 0x80000008u)
+    {
+        cpuid(0x80000008u, 0, &a, &b, &c, &d);
+        ROW("Address bits phys/virt", "%u / %u\n", (unsigned)(a & 0xFF), (unsigned)((a >> 8) & 0xFF));
+    }
+
+    g_cpu_hypervisor = (l1[2] >> 31) & 1;
+    if (g_cpu_hypervisor)
+    {
+        char hv[13];
+        u32 hmax;
+        cpuid(0x40000000u, 0, &hmax, &b, &c, &d);
+        memcpy(hv, &b, 4); memcpy(hv + 4, &c, 4); memcpy(hv + 8, &d, 4);
+        hv[12] = 0;
+        ROW("Hypervisor", "%s   (max leaf 0x%x)\n", hv, (unsigned)hmax);
+    }
+    else
+        ROW("Hypervisor", "none detected\n");
+
+    if (maxleaf >= 0x15)
+    {
+        cpuid(0x15, 0, &a, &b, &c, &d);
+        if (a && b && c) ROW("TSC (cpuid.15h)", "%llu MHz  (crystal %u Hz, ratio %u/%u)\n",
+                             (ull)((u64)c * b / a / 1000000ull), (unsigned)c, (unsigned)b, (unsigned)a);
+        else ROW("TSC (cpuid.15h)", "not enumerated\n");
+    }
+    {
+        u64 t0 = __builtin_ia32_rdtsc();
+        BS->Stall(50000);
+        u64 t1 = __builtin_ia32_rdtsc();
+        g_tsc_mhz = (t1 - t0) / 50000;
+        ROW("TSC (measured)", "~%llu MHz over a 50 ms Stall()\n", (ull)g_tsc_mhz);
+    }
+    ROW("Invariant TSC", "%s\n", yn((x7[3] >> 8) & 1));
+
+    u64 cr0, cr3, cr4, efer_lo = 0;
+    __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+    __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
+    {
+        u32 lo, hi;
+        __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xC0000080u));
+        efer_lo = ((u64)hi << 32) | lo;
+    }
+    out("\n  Control state (ring 0)\n");
+    ROW("CR0", "0x%016llx  PE=%d PG=%d WP=%d CD=%d NW=%d\n", (ull)cr0, (int)(cr0 & 1), (int)((cr0 >> 31) & 1),
+        (int)((cr0 >> 16) & 1), (int)((cr0 >> 30) & 1), (int)((cr0 >> 29) & 1));
+    ROW("CR3", "0x%016llx\n", (ull)cr3);
+    ROW("CR4", "0x%016llx  PAE=%d PGE=%d OSFXSR=%d OSXSAVE=%d SMEP=%d SMAP=%d LA57=%d\n", (ull)cr4,
+        (int)((cr4 >> 5) & 1), (int)((cr4 >> 7) & 1), (int)((cr4 >> 9) & 1), (int)((cr4 >> 18) & 1),
+        (int)((cr4 >> 20) & 1), (int)((cr4 >> 21) & 1), (int)((cr4 >> 12) & 1));
+    ROW("EFER", "0x%016llx  SCE=%d LME=%d LMA=%d NXE=%d\n", (ull)efer_lo, (int)(efer_lo & 1),
+        (int)((efer_lo >> 8) & 1), (int)((efer_lo >> 10) & 1), (int)((efer_lo >> 11) & 1));
+
+    static const Feat f1d[] = {
+        {"fpu",3,0},{"vme",3,1},{"de",3,2},{"pse",3,3},{"tsc",3,4},{"msr",3,5},{"pae",3,6},{"mce",3,7},
+        {"cx8",3,8},{"apic",3,9},{"sep",3,11},{"mtrr",3,12},{"pge",3,13},{"mca",3,14},{"cmov",3,15},
+        {"pat",3,16},{"pse36",3,17},{"clflush",3,19},{"mmx",3,23},{"fxsr",3,24},{"sse",3,25},{"sse2",3,26},
+        {"ht",3,28},
+    };
+    static const Feat f1c[] = {
+        {"sse3",2,0},{"pclmulqdq",2,1},{"monitor",2,3},{"vmx",2,5},{"smx",2,6},{"est",2,7},{"ssse3",2,9},
+        {"fma",2,12},{"cx16",2,13},{"pcid",2,17},{"sse4.1",2,19},{"sse4.2",2,20},{"x2apic",2,21},
+        {"movbe",2,22},{"popcnt",2,23},{"tsc-deadline",2,24},{"aes",2,25},{"xsave",2,26},{"osxsave",2,27},
+        {"avx",2,28},{"f16c",2,29},{"rdrand",2,30},{"hypervisor",2,31},
+    };
+    static const Feat f7b[] = {
+        {"fsgsbase",1,0},{"sgx",1,2},{"bmi1",1,3},{"hle",1,4},{"avx2",1,5},{"smep",1,7},{"bmi2",1,8},
+        {"erms",1,9},{"invpcid",1,10},{"rtm",1,11},{"avx512f",1,16},{"avx512dq",1,17},{"rdseed",1,18},
+        {"adx",1,19},{"smap",1,20},{"avx512ifma",1,21},{"clflushopt",1,23},{"clwb",1,24},{"avx512cd",1,28},
+        {"sha",1,29},{"avx512bw",1,30},{"avx512vl",1,31},
+    };
+    static const Feat f7c[] = { {"umip",2,2},{"pku",2,3},{"avx512vbmi",2,1},{"gfni",2,8},{"vaes",2,9},{"rdpid",2,22} };
+    static const Feat fx[]  = {
+        {"syscall",3,11},{"nx",3,20},{"1gb-pages",3,26},{"rdtscp",3,27},{"lm",3,29},
+        {"lahf64",2,0},{"svm",2,2},{"lzcnt",2,5},{"sse4a",2,6},{"prefetchw",2,8},{"xop",2,11},{"fma4",2,16},
+        {"tbm",2,21},{"topoext",2,22},
+    };
+    out("\n");
+    feat_list("Features (cpuid.1.edx)", f1d, ARRAY_LEN(f1d), l1);
+    feat_list("Features (cpuid.1.ecx)", f1c, ARRAY_LEN(f1c), l1);
+    if (maxleaf >= 7)
+    {
+        feat_list("Features (cpuid.7.ebx)", f7b, ARRAY_LEN(f7b), l7);
+        feat_list("Features (cpuid.7.ecx)", f7c, ARRAY_LEN(f7c), l7);
+    }
+    feat_list("Features (cpuid.80000001)", fx, ARRAY_LEN(fx), x1);
+
+    if (!g_cpu_vendor_amd && maxleaf >= 4)
+    {
+        out("\n  Caches (cpuid.4)\n");
+        cache_info(4);
+    }
+    else if (g_cpu_vendor_amd && ((x1[2] >> 22) & 1) && emax >= 0x8000001Du)
+    {
+        out("\n  Caches (cpuid.8000001D)\n");
+        cache_info(0x8000001Du);
+    }
+}
+
+static const char *g_memtype[] = {
+    "Reserved", "LoaderCode", "LoaderData", "BootServicesCode", "BootServicesData",
+    "RuntimeServicesCode", "RuntimeServicesData", "Conventional", "Unusable", "ACPIReclaim",
+    "ACPINVS", "MMIO", "MMIOPortSpace", "PalCode", "Persistent", "Unaccepted",
+};
+
+static u8   *g_mm;
+static UINTN g_mm_size, g_mm_dsz;
+static u32   g_mm_dver;
+static u64   g_conv_bytes, g_ram_bytes, g_mm_top;
+
+static const char *attr_str(u64 a)
+{
+    static char bufs[4][96];
+    static int idx;
+    char *o = bufs[idx++ & 3];
+    static const struct { u64 bit; const char *n; } t[] = {
+        {EFI_MEMORY_UC,"UC"},{EFI_MEMORY_WC,"WC"},{EFI_MEMORY_WT,"WT"},{EFI_MEMORY_WB,"WB"},{EFI_MEMORY_UCE,"UCE"},
+        {EFI_MEMORY_WP,"WP"},{EFI_MEMORY_RP,"RP"},{EFI_MEMORY_XP,"XP"},{EFI_MEMORY_NV,"NV"},
+        {EFI_MEMORY_MORE_RELIABLE,"MR"},{EFI_MEMORY_RO,"RO"},{EFI_MEMORY_SP,"SP"},{EFI_MEMORY_CPU_CRYPTO,"CC"},
+        {EFI_MEMORY_RUNTIME,"RT"},
+    };
+    size_t p = 0;
+    o[0] = 0;
+    for (size_t i = 0; i < ARRAY_LEN(t); i++)
+        if (a & t[i].bit) p += (size_t)snprintf(o + p, 96 - p, p ? ",%s" : "%s", t[i].n);
+    return o;
+}
+
+static bool get_memmap(void)
+{
+    UINTN sz = 0, key = 0, dsz = 0;
+    u32 dver = 0;
+    if (BS->GetMemoryMap(&sz, nullptr, &key, &dsz, &dver) != EFI_BUFFER_TOO_SMALL || dsz == 0) return false;
+
+    for (int attempt = 0; attempt < 6; attempt++)
+    {
+        UINTN cap = sz + dsz * 16;
+        u8 *buf = xalloc(cap);
+        if (!buf) return false;
+        UINTN got = cap;
+        EFI_STATUS st = BS->GetMemoryMap(&got, (EFI_MEMORY_DESCRIPTOR *)buf, &key, &dsz, &dver);
+        if (st == EFI_SUCCESS) { g_mm = buf; g_mm_size = got; g_mm_dsz = dsz; g_mm_dver = dver; return true; }
+        xfree(buf);
+        if (st != EFI_BUFFER_TOO_SMALL) return false;
+        sz = got;
+    }
+    return false;
+}
+
+static void sec_memory(void)
+{
+    section("MEMORY MAP");
+    if (!get_memmap()) { out("  GetMemoryMap failed\n"); return; }
+
+    u64 pages[16] = {0}, cnt[16] = {0}, rt_pages = 0, other = 0;
+    UINTN ndesc = g_mm_size / g_mm_dsz;
+    for (UINTN i = 0; i < ndesc; i++)
+    {
+        EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)(g_mm + i * g_mm_dsz);
+        u32 t = d->Type < 16 ? d->Type : 0;
+        if (d->Type >= 16) other += d->NumberOfPages;
+        pages[t] += d->NumberOfPages;
+        cnt[t]++;
+        if (d->Attribute & EFI_MEMORY_RUNTIME) rt_pages += d->NumberOfPages;
+        u64 end = d->PhysicalStart + d->NumberOfPages * EFI_PAGE_SIZE;
+        bool ram_like = (d->Type >= EfiLoaderCode && d->Type <= EfiConventionalMemory) || d->Type == EfiACPIReclaimMemory ||
+                        d->Type == EfiACPIMemoryNVS;
+        if (ram_like && end > g_mm_top) g_mm_top = end;
+    }
+    g_conv_bytes = pages[EfiConventionalMemory] * EFI_PAGE_SIZE;
+    u64 ram_pages = 0;
+    for (int t = 1; t <= 10; t++) ram_pages += pages[t];
+    ram_pages += pages[EfiPalCode];
+    g_ram_bytes = ram_pages * EFI_PAGE_SIZE;
+
+    ROW("Descriptors", "%u   (descriptor size %u, version %u)\n", (unsigned)ndesc, (unsigned)g_mm_dsz, (unsigned)g_mm_dver);
+    ROW("Free (Conventional)", "%s\n", fsz(g_conv_bytes));
+    ROW("RAM seen in map", "%s   (types 1-10, excludes Reserved/MMIO)\n", fsz(g_ram_bytes));
+    ROW("Reclaimable at ExitBS", "%s   (loader + boot services + conventional + ACPI reclaim)\n",
+        fsz((pages[1] + pages[2] + pages[3] + pages[4] + pages[7] + pages[9]) * EFI_PAGE_SIZE));
+    ROW("Runtime-mapped", "%s\n", fsz(rt_pages * EFI_PAGE_SIZE));
+    ROW("Highest RAM address", "0x%llx   (%s; ignores Reserved/MMIO windows)\n", (ull)g_mm_top, fsz(g_mm_top));
+    if (other) ROW("Unknown memory types", "%s\n", fsz(other * EFI_PAGE_SIZE));
+
+    out("\n  %-22s %8s %14s\n", "Type", "Regions", "Size");
+    for (int t = 0; t < 16; t++)
+        if (cnt[t]) out("  %-22s %8llu %14s\n", g_memtype[t], (ull)cnt[t], fsz(pages[t] * EFI_PAGE_SIZE));
+}
+
+static void app_memmap_full(void)
+{
+    section("APPENDIX: FULL MEMORY MAP");
+    if (!g_mm) { out("  (not available)\n"); return; }
+    out("  %-18s %-18s %10s  %-20s %s\n", "Start", "End", "Pages", "Type", "Attributes");
+    UINTN ndesc = g_mm_size / g_mm_dsz;
+    for (UINTN i = 0; i < ndesc; i++)
+    {
+        EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)(g_mm + i * g_mm_dsz);
+        u64 end = d->PhysicalStart + d->NumberOfPages * EFI_PAGE_SIZE - 1;
+        out("  0x%016llx 0x%016llx %10llu  %-20s %s\n", (ull)d->PhysicalStart, (ull)end,
+            (ull)d->NumberOfPages, d->Type < 16 ? g_memtype[d->Type] : "?", attr_str(d->Attribute));
+    }
+}
+
+static const EFI_GUID GUID_ACPI20   = EFI_ACPI_20_TABLE_GUID;
+static const EFI_GUID GUID_ACPI10   = EFI_ACPI_TABLE_GUID;
+static const EFI_GUID GUID_SMBIOS2  = EFI_SMBIOS_TABLE_GUID;
+static const EFI_GUID GUID_SMBIOS3  = EFI_SMBIOS3_TABLE_GUID;
+static const EFI_GUID GUID_DTB      = EFI_DTB_TABLE_GUID;
+static const EFI_GUID GUID_ESRT     = EFI_SYSTEM_RESOURCE_TABLE_GUID;
+static const EFI_GUID GUID_RTPROP   = EFI_RT_PROPERTIES_TABLE_GUID;
+static const EFI_GUID GUID_MEMATTR  = EFI_MEMORY_ATTRIBUTES_TABLE_GUID;
+static const EFI_GUID GUID_CONFPROF = EFI_CONFORMANCE_PROFILES_TABLE_GUID;
+
+static const KnownGuid g_cfgnames[] = {
+    G_("ACPI 2.0+ RSDP",             GUID_ACPI20),
+    G_("ACPI 1.0 RSDP",              GUID_ACPI10),
+    G_("SMBIOS 2.x entry point",     GUID_SMBIOS2),
+    G_("SMBIOS 3.x entry point",     GUID_SMBIOS3),
+    G_("Device tree (DTB)",          GUID_DTB),
+    G_("System Resource Table (ESRT)", GUID_ESRT),
+    G_("Runtime Properties",         GUID_RTPROP),
+    G_("Memory Attributes",          GUID_MEMATTR),
+    G_("Conformance Profiles",       GUID_CONFPROF),
+    G_("Debug Image Info",           GUID_DEBUGIMG),
+    G_("HOB List (PI)",              GUID_HOBLIST),
+    G_("Memory Type Information",    GUID_MEMTYPEINFO),
+    G_("LZMA custom decompress",     GUID_LZMA),
+};
+
+static void *find_cfg(const EFI_GUID *g)
+{
+    for (UINTN i = 0; i < ST->NumberOfTableEntries; i++)
+        if (XXC_GuidEqual(&ST->ConfigurationTable[i].VendorGuid, g)) return ST->ConfigurationTable[i].VendorTable;
+    return nullptr;
+}
+
+static const char *sanitize(const u8 *p, size_t n)
+{
+    static char bufs[8][72];
+    static int idx;
+    char *o = bufs[idx++ & 7];
+    size_t i = 0;
+    if (n > 70) n = 70;
+    for (; i < n && p[i]; i++) o[i] = (p[i] >= 0x20 && p[i] < 0x7f) ? (char)p[i] : '.';
+    o[i] = 0;
+    while (i > 0 && o[i - 1] == ' ') o[--i] = 0;
+    return o;
+}
+
+static void sec_cfgtables(void)
+{
+    section("CONFIGURATION TABLES");
+    for (UINTN i = 0; i < ST->NumberOfTableEntries; i++)
+    {
+        const EFI_CONFIGURATION_TABLE *t = &ST->ConfigurationTable[i];
+        const char *name = "unknown";
+        for (size_t k = 0; k < ARRAY_LEN(g_cfgnames); k++)
+            if (XXC_GuidEqual(&t->VendorGuid, &g_cfgnames[k].guid)) { name = g_cfgnames[k].name; break; }
+        out("  %-30s %s  @ %p\n", name, gstr(&t->VendorGuid), t->VendorTable);
+    }
+
+    const EFI_RT_PROPERTIES_TABLE *rp = find_cfg(&GUID_RTPROP);
+    if (rp)
+    {
+        out("\n  Runtime Properties table v%u, services callable after ExitBootServices:\n", (unsigned)rp->Version);
+        static const struct { u32 bit; const char *n; } t[] = {
+            {EFI_RT_SUPPORTED_GET_TIME,"GetTime"},{EFI_RT_SUPPORTED_SET_TIME,"SetTime"},
+            {EFI_RT_SUPPORTED_GET_WAKEUP_TIME,"GetWakeupTime"},{EFI_RT_SUPPORTED_SET_WAKEUP_TIME,"SetWakeupTime"},
+            {EFI_RT_SUPPORTED_GET_VARIABLE,"GetVariable"},{EFI_RT_SUPPORTED_GET_NEXT_VARIABLE_NAME,"GetNextVariableName"},
+            {EFI_RT_SUPPORTED_SET_VARIABLE,"SetVariable"},{EFI_RT_SUPPORTED_SET_VIRTUAL_ADDRESS_MAP,"SetVirtualAddressMap"},
+            {EFI_RT_SUPPORTED_CONVERT_POINTER,"ConvertPointer"},{EFI_RT_SUPPORTED_GET_NEXT_HIGH_MONOTONIC_COUNT,"GetNextHighMonotonicCount"},
+            {EFI_RT_SUPPORTED_RESET_SYSTEM,"ResetSystem"},{EFI_RT_SUPPORTED_UPDATE_CAPSULE,"UpdateCapsule"},
+            {EFI_RT_SUPPORTED_QUERY_CAPSULE_CAPABILITIES,"QueryCapsuleCapabilities"},{EFI_RT_SUPPORTED_QUERY_VARIABLE_INFO,"QueryVariableInfo"},
+        };
+        list_begin("    ");
+        for (size_t k = 0; k < ARRAY_LEN(t); k++)
+            if (rp->RuntimeServicesSupported & t[k].bit) list_item(t[k].n, "    ");
+        list_end();
+    }
+
+    const EFI_MEMORY_ATTRIBUTES_TABLE *ma = find_cfg(&GUID_MEMATTR);
+    if (ma)
+        out("\n  Memory Attributes table v%u: %u entries (descriptor size %u), RT forward CFG %s\n",
+            (unsigned)ma->Version, (unsigned)ma->NumberOfEntries, (unsigned)ma->DescriptorSize,
+            yn(ma->Flags & EFI_MEMORY_ATTRIBUTES_FLAGS_RT_FORWARD_CONTROL_FLOW_GUARD));
+
+    const EFI_CONFORMANCE_PROFILES_TABLE *cp = find_cfg(&GUID_CONFPROF);
+    if (cp)
+    {
+        out("\n  Conformance profiles (%u):\n", (unsigned)cp->NumberOfProfiles);
+        const EFI_GUID *g = cp->ConformanceProfiles;
+        for (u16 i = 0; i < cp->NumberOfProfiles && i < 16; i++) out("    %s\n", gstr(&g[i]));
+    }
+
+    const EFI_SYSTEM_RESOURCE_TABLE *es = find_cfg(&GUID_ESRT);
+    if (es)
+    {
+        out("\n  ESRT: %u updatable firmware resource(s)\n", (unsigned)es->FwResourceCount);
+        const EFI_SYSTEM_RESOURCE_ENTRY *e = (const EFI_SYSTEM_RESOURCE_ENTRY *)(es + 1);
+        for (u32 i = 0; i < es->FwResourceCount && i < 16; i++)
+            out("    class %s  type %u  version 0x%08x  lowest 0x%08x  last-attempt 0x%x/%u\n", gstr(&e[i].FwClass),
+                (unsigned)e[i].FwType, (unsigned)e[i].FwVersion, (unsigned)e[i].LowestSupportedFwVersion,
+                (unsigned)e[i].LastAttemptVersion, (unsigned)e[i].LastAttemptStatus);
+    }
+}
+
+static unsigned g_acpi_cpus, g_acpi_cpus_enabled, g_acpi_ioapics;
+static bool     g_have_acpi, g_acpi_hwreduced;
+
+static const u8 *phys(u64 a) { return (const u8 *)(uintptr_t)a; }
+
+static bool sum_ok(const u8 *p, size_t n)
+{
+    u8 s = 0;
+    for (size_t i = 0; i < n; i++) s = (u8)(s + p[i]);
+    return s == 0;
+}
+
+static const char *fcc(const u8 *p, size_t n) { return sanitize(p, n); }
+
+static const char *pm_profile(u8 p)
+{
+    static const char *n[] = { "Unspecified", "Desktop", "Mobile", "Workstation", "Enterprise Server",
+                               "SOHO Server", "Appliance PC", "Performance Server", "Tablet" };
+    return p < ARRAY_LEN(n) ? n[p] : "?";
+}
+
+static void acpi_fadt(const u8 *t, u32 len)
+{
+    if (len < 116) return;
+    u8 prof = t[45];
+    u32 flags = rd32(t + 112);
+    ROW("  FADT PM profile", "%s (%u)\n", pm_profile(prof), (unsigned)prof);
+    ROW("  FADT SCI interrupt", "%u    SMI cmd port 0x%x\n", (unsigned)rd16(t + 46), (unsigned)rd32(t + 48));
+    ROW("  FADT flags", "0x%08x  hw-reduced=%d low-power-S0=%d\n", (unsigned)flags, (int)((flags >> 20) & 1), (int)((flags >> 21) & 1));
+    g_acpi_hwreduced = (flags >> 20) & 1;
+    if (len >= 111)
+    {
+        u16 boot = rd16(t + 109);
+        ROW("  FADT boot arch", "0x%04x  legacy-devices=%d 8042=%d vga-absent=%d msi-absent=%d rtc-absent=%d\n", (unsigned)boot,
+            (int)(boot & 1), (int)((boot >> 1) & 1), (int)((boot >> 2) & 1), (int)((boot >> 3) & 1), (int)((boot >> 5) & 1));
+    }
+    u64 dsdt = len >= 148 ? rd64(t + 140) : 0;
+    if (!dsdt) dsdt = rd32(t + 40);
+    if (dsdt)
+    {
+        const u8 *d = phys(dsdt);
+        ROW("  DSDT", "@0x%llx  rev %u  len %u  OEM '%s' '%s'\n", (ull)dsdt, (unsigned)d[8], (unsigned)rd32(d + 4), fcc(d + 10, 6), fcc(d + 16, 8));
+    }
+    if (len >= 276 && rd64(t + 268)) ROW("  FADT hypervisor id", "'%s'\n", fcc(t + 268, 8));
+}
+
+static void acpi_madt(const u8 *t, u32 len)
+{
+    if (len < 44) return;
+    unsigned lapic = 0, lapic_en = 0, x2 = 0, ioapic = 0, iso = 0, nmi = 0;
+    ROW("  MADT local APIC addr", "0x%08x   dual-8259 %s\n", (unsigned)rd32(t + 36), yn(rd32(t + 40) & 1));
+    for (u32 off = 44; off + 2 <= len;)
+    {
+        u8 type = t[off], l = t[off + 1];
+        if (l < 2 || off + l > len) break;
+        if (type == 0 && l >= 8) { lapic++; if (rd32(t + off + 4) & 3) lapic_en++; }
+        else if (type == 9 && l >= 16) { x2++; if (rd32(t + off + 8) & 3) lapic_en++; }
+        else if (type == 1 && l >= 12)
+        {
+            ioapic++;
+            ROW("  MADT I/O APIC", "id %u  addr 0x%08x  GSI base %u\n", (unsigned)t[off + 2], (unsigned)rd32(t + off + 4), (unsigned)rd32(t + off + 8));
+        }
+        else if (type == 2) iso++;
+        else if (type == 4 || type == 10) nmi++;
+        off += l;
+    }
+    ROW("  MADT processors", "%u local APIC + %u x2APIC entries, %u enabled/online-capable\n", lapic, x2, lapic_en);
+    ROW("  MADT other", "%u interrupt overrides, %u NMI sources\n", iso, nmi);
+    g_acpi_cpus = lapic + x2;
+    g_acpi_cpus_enabled = lapic_en;
+    g_acpi_ioapics = ioapic;
+}
+
+static void acpi_mcfg(const u8 *t, u32 len)
+{
+    for (u32 off = 44; off + 16 <= len; off += 16)
+        ROW("  MCFG ECAM", "base 0x%llx  segment %u  buses %u-%u\n", (ull)rd64(t + off), (unsigned)rd16(t + off + 8), (unsigned)t[off + 10], (unsigned)t[off + 11]);
+}
+
+static void acpi_hpet(const u8 *t, u32 len)
+{
+    if (len < 56) return;
+    u32 id = rd32(t + 36);
+    ROW("  HPET", "vendor 0x%04x  comparators %u  %u-bit  base 0x%llx\n", (unsigned)(id >> 16), (unsigned)((id >> 8) & 0x1F) + 1,
+        (id >> 13) & 1 ? 64 : 32, (ull)rd64(t + 44));
+}
+
+static void sec_acpi(void)
+{
+    section("ACPI");
+    const u8 *rsdp = find_cfg(&GUID_ACPI20);
+    const char *which = "2.0+";
+    if (!rsdp) { rsdp = find_cfg(&GUID_ACPI10); which = "1.0"; }
+    if (!rsdp) { out("  no ACPI RSDP in the configuration table\n"); return; }
+    g_have_acpi = true;
+
+    unsigned rev = rsdp[15];
+    ROW("RSDP", "@%p  (%s entry)  revision %u  OEM '%s'\n", (const void *)rsdp, which, rev, fcc(rsdp + 9, 6));
+    ROW("RSDP checksum", "%s\n", sum_ok(rsdp, 20) ? "ok" : "BAD");
+    u64 xsdt = rev >= 2 ? rd64(rsdp + 24) : 0;
+    u32 rsdt = rd32(rsdp + 16);
+    ROW("RSDT / XSDT", "0x%x / 0x%llx\n", (unsigned)rsdt, (ull)xsdt);
+    if (rev >= 2) ROW("RSDP ext. checksum", "%s\n", sum_ok(rsdp, 36) ? "ok" : "BAD");
+
+    const u8 *root = xsdt ? phys(xsdt) : phys(rsdt);
+    if (!root || !(xsdt || rsdt)) return;
+    u32 rlen = rd32(root + 4);
+    if (rlen < 36 || rlen > (1u << 20)) { out("  root table length looks wrong (%u)\n", (unsigned)rlen); return; }
+    unsigned esz = xsdt ? 8 : 4;
+    unsigned n = (rlen - 36) / esz;
+    ROW("Root table", "%.4s rev %u  %u entries\n", (const char *)root, (unsigned)root[8], n);
+    ROW("Root OEM", "'%s' table '%s'  creator '%s'\n", fcc(root + 10, 6), fcc(root + 16, 8), fcc(root + 28, 4));
+
+    out("\n  Tables\n");
+    unsigned ssdt = 0;
+    for (unsigned i = 0; i < n; i++)
+    {
+        u64 addr = xsdt ? rd64(root + 36 + i * 8) : rd32(root + 36 + i * 4);
+        if (!addr) continue;
+        const u8 *t = phys(addr);
+        u32 len = rd32(t + 4);
+        if (len < 36 || len > (64u << 20)) { out("  @0x%llx  bad length %u\n", (ull)addr, (unsigned)len); continue; }
+        if (!memcmp(t, "SSDT", 4)) { ssdt++; continue; }
+        out("  %.4s rev %-2u len %-6u OEM '%s' '%s'  csum %s  @0x%llx\n", (const char *)t, (unsigned)t[8], (unsigned)len,
+            fcc(t + 10, 6), fcc(t + 16, 8), sum_ok(t, len) ? "ok" : "BAD", (ull)addr);
+        if (!memcmp(t, "FACP", 4)) acpi_fadt(t, len);
+        else if (!memcmp(t, "APIC", 4)) acpi_madt(t, len);
+        else if (!memcmp(t, "MCFG", 4)) acpi_mcfg(t, len);
+        else if (!memcmp(t, "HPET", 4)) acpi_hpet(t, len);
+    }
+    if (ssdt) out("  SSDT x%u (not listed individually)\n", ssdt);
+}
+
+static char g_sys_manu[72], g_sys_prod[72];
+static bool g_have_smbios, g_smbios_vm;
+static unsigned g_smbios_cpus_cores, g_smbios_cpus_threads;
+static u64 g_smbios_ram_mb;
+
+static const char *sm_str(const u8 *strs, const u8 *end, u8 idx)
+{
+    if (idx == 0) return "";
+    const u8 *p = strs;
+    for (u8 i = 1; p < end; i++)
+    {
+        size_t l = 0;
+        while (p + l < end && p[l]) l++;
+        if (i == idx) return sanitize(p, l);
+        p += l + 1;
+    }
+    return "?";
+}
+
+static const char *chassis_name(u8 t)
+{
+    static const char *n[] = { "?", "Other", "Unknown", "Desktop", "Low Profile Desktop", "Pizza Box", "Mini Tower",
+        "Tower", "Portable", "Laptop", "Notebook", "Hand Held", "Docking Station", "All in One", "Sub Notebook",
+        "Space-saving", "Lunch Box", "Main Server Chassis", "Expansion Chassis", "SubChassis", "Bus Expansion Chassis",
+        "Peripheral Chassis", "RAID Chassis", "Rack Mount Chassis", "Sealed-case PC", "Multi-system chassis",
+        "CompactPCI", "AdvancedTCA", "Blade", "Blade Enclosure", "Tablet", "Convertible", "Detachable",
+        "IoT Gateway", "Embedded PC", "Mini PC", "Stick PC" };
+    return t < ARRAY_LEN(n) ? n[t] : "?";
+}
+
+static const char *memtype_name(u8 t)
+{
+    switch (t)
+    {
+        case 0x03: return "DRAM";   case 0x0F: return "SDRAM";  case 0x12: return "DDR";    case 0x13: return "DDR2";
+        case 0x14: return "DDR2 FB-DIMM"; case 0x18: return "DDR3"; case 0x1A: return "DDR4"; case 0x1B: return "LPDDR";
+        case 0x1C: return "LPDDR2"; case 0x1D: return "LPDDR3"; case 0x1E: return "LPDDR4"; case 0x1F: return "Logical non-volatile";
+        case 0x20: return "HBM";    case 0x21: return "HBM2";   case 0x22: return "DDR5";   case 0x23: return "LPDDR5";
+        case 0x02: return "Unknown"; case 0x01: return "Other";
+        default:   return "?";
+    }
+}
+
+static const char *ecc_name(u8 t)
+{
+    static const char *n[] = { "?", "Other", "Unknown", "None", "Parity", "Single-bit ECC", "Multi-bit ECC", "CRC" };
+    return t < ARRAY_LEN(n) ? n[t] : "?";
+}
+
+static void sm_walk(const u8 *tbl, size_t tsize)
+{
+    const u8 *end = tbl + tsize;
+    unsigned counts[256] = {0};
+    unsigned dimms_present = 0, dimms_total = 0;
+
+    for (const u8 *p = tbl; p + 4 <= end;)
+    {
+        u8 type = p[0], len = p[1];
+        if (len < 4 || p + len > end) break;
+        const u8 *strs = p + len;
+        const u8 *q = strs;
+        while (q + 1 < end && !(q[0] == 0 && q[1] == 0)) q++;
+        const u8 *next = q + 2;
+        if (next > end) next = end;
+        counts[type]++;
+        u16 handle = rd16(p + 2);
+
+        switch (type)
+        {
+        case 0:
+            out("\n  BIOS (type 0, handle 0x%04x)\n", (unsigned)handle);
+            ROW("  Vendor", "%s\n", sm_str(strs, end, p[4]));
+            ROW("  Version / date", "%s / %s\n", sm_str(strs, end, p[5]), sm_str(strs, end, p[8]));
+            if (len >= 0x18)
+            {
+                ROW("  Release", "%u.%u   (embedded controller %u.%u)\n", p[0x14], p[0x15], p[0x16], p[0x17]);
+                u64 romkb = p[9] == 0xFF ? 0 : ((u64)p[9] + 1) * 64;
+                if (p[9] == 0xFF && len >= 0x1A) { u16 e = rd16(p + 0x18); romkb = (u64)(e & 0x3FFF) * ((e >> 14) ? 1024 * 1024 : 1024); }
+                ROW("  ROM size", "%s\n", fsz(romkb * 1024));
+                ROW("  Characteristics ext.", "ACPI=%d USB-legacy=%d UEFI=%d virtual-machine=%d\n", (int)(p[0x12] & 1), (int)((p[0x12] >> 1) & 1),
+                    (int)((p[0x13] >> 3) & 1), (int)((p[0x13] >> 4) & 1));
+                if ((p[0x13] >> 4) & 1) g_smbios_vm = true;
+            }
+            break;
+        case 1:
+            out("\n  System (type 1, handle 0x%04x)\n", (unsigned)handle);
+            snprintf(g_sys_manu, sizeof(g_sys_manu), "%s", sm_str(strs, end, p[4]));
+            snprintf(g_sys_prod, sizeof(g_sys_prod), "%s", sm_str(strs, end, p[5]));
+            ROW("  Manufacturer", "%s\n", g_sys_manu);
+            ROW("  Product", "%s\n", g_sys_prod);
+            ROW("  Version", "%s\n", sm_str(strs, end, p[6]));
+            ROW("  Serial", "%s\n", sm_str(strs, end, p[7]));
+            if (len >= 0x19)
+            {
+                const u8 *u = p + 8;
+                ROW("  UUID", "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x\n", (unsigned)rd32(u), (unsigned)rd16(u + 4), (unsigned)rd16(u + 6),
+                    u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
+                ROW("  Wake-up type", "%u\n", (unsigned)p[0x18]);
+            }
+            if (len >= 0x1B) { ROW("  SKU / family", "%s / %s\n", sm_str(strs, end, p[0x19]), sm_str(strs, end, p[0x1A])); }
+            break;
+        case 2:
+            out("\n  Baseboard (type 2, handle 0x%04x)\n", (unsigned)handle);
+            ROW("  Manufacturer", "%s\n", sm_str(strs, end, p[4]));
+            ROW("  Product", "%s\n", sm_str(strs, end, p[5]));
+            ROW("  Version / serial", "%s / %s\n", sm_str(strs, end, p[6]), sm_str(strs, end, p[7]));
+            if (len >= 0x0E) ROW("  Location", "%s\n", sm_str(strs, end, p[10]));
+            break;
+        case 3:
+            out("\n  Chassis (type 3, handle 0x%04x)\n", (unsigned)handle);
+            ROW("  Manufacturer", "%s\n", sm_str(strs, end, p[4]));
+            ROW("  Type", "%s%s\n", chassis_name(p[5] & 0x7F), (p[5] & 0x80) ? " (lock present)" : "");
+            ROW("  Version / serial", "%s / %s\n", sm_str(strs, end, p[6]), sm_str(strs, end, p[7]));
+            break;
+        case 4:
+            if (len >= 0x1A && (p[0x18] & 0x40))
+            {
+                out("\n  Processor socket (type 4, handle 0x%04x)\n", (unsigned)handle);
+                ROW("  Socket", "%s\n", sm_str(strs, end, p[4]));
+                ROW("  Manufacturer", "%s\n", sm_str(strs, end, p[7]));
+                ROW("  Version", "%s\n", sm_str(strs, end, p[0x10]));
+                ROW("  Clocks", "max %u MHz, current %u MHz, external %u MHz\n", (unsigned)rd16(p + 0x14), (unsigned)rd16(p + 0x16), (unsigned)rd16(p + 0x12));
+                if (len >= 0x28)
+                {
+                    unsigned cores = p[0x23], en = p[0x24], thr = p[0x25];
+                    if (len >= 0x30) { if (cores == 0xFF) cores = rd16(p + 0x2A); if (en == 0xFF) en = rd16(p + 0x2C); if (thr == 0xFF) thr = rd16(p + 0x2E); }
+                    ROW("  Cores / enabled / threads", "%u / %u / %u\n", cores, en, thr);
+                    g_smbios_cpus_cores += en ? en : cores;
+                    g_smbios_cpus_threads += thr;
+                }
+            }
+            break;
+        case 9:
+            if (len >= 0x0C)
+            {
+                static const char *use[] = { "?", "Other", "Unknown", "Available", "In use", "Unavailable" };
+                out("  Slot: %-24s usage %s\n", sm_str(strs, end, p[4]), p[7] < ARRAY_LEN(use) ? use[p[7]] : "?");
+            }
+            break;
+        case 11:
+        {
+            out("\n  OEM strings (type 11)\n");
+            for (u8 i = 1; i <= p[4] && i <= 8; i++) out("    %s\n", sm_str(strs, end, i));
+            break;
+        }
+        case 16:
+            if (len >= 0x0F)
+            {
+                u64 cap = rd32(p + 7);
+                if (cap == 0x80000000u && len >= 0x17) cap = rd64(p + 0x0F) / 1024;
+                out("\n  Physical memory array (type 16, handle 0x%04x)\n", (unsigned)handle);
+                ROW("  Max capacity", "%s\n", fsz(cap * 1024));
+                ROW("  Error correction", "%s\n", ecc_name(p[6]));
+                ROW("  Memory slots", "%u\n", (unsigned)rd16(p + 0x0D));
+            }
+            break;
+        case 17:
+            if (len >= 0x15)
+            {
+                dimms_total++;
+                u16 sz = rd16(p + 0x0C);
+                u64 mb = 0;
+                bool present = sz != 0;
+                if (sz == 0x7FFF && len >= 0x20) mb = rd32(p + 0x1C) & 0x7FFFFFFF;
+                else if (sz & 0x8000) mb = (sz & 0x7FFF) / 1024;
+                else mb = sz;
+                if (sz == 0xFFFF) present = false;
+                if (!present) { out("  DIMM %-16s  [empty]\n", sm_str(strs, end, p[0x10])); break; }
+                dimms_present++;
+                g_smbios_ram_mb += mb;
+                u16 speed = len >= 0x17 ? rd16(p + 0x15) : 0;
+                u16 cfg = len >= 0x22 ? rd16(p + 0x20) : 0;
+                out("  DIMM %-16s %-9s %-6s %5u MT/s (cfg %u)  %s %s\n", sm_str(strs, end, p[0x10]), fsz(mb * 1024 * 1024),
+                    len >= 0x13 ? memtype_name(p[0x12]) : "?", (unsigned)speed, (unsigned)cfg,
+                    len >= 0x1B ? sm_str(strs, end, p[0x17]) : "", len >= 0x1B ? sm_str(strs, end, p[0x1A]) : "");
+            }
+            break;
+        default: break;
+        }
+        if (type == 127) break;
+        p = next;
+    }
+
+    out("\n  Structure counts: ");
+    for (int t = 0; t < 256; t++) if (counts[t]) out("t%d=%u ", t, counts[t]);
+    out("\n");
+    if (dimms_total) ROW("Memory devices", "%u populated of %u slots, %s installed\n", dimms_present, dimms_total, fsz(g_smbios_ram_mb * 1024 * 1024));
+}
+
+static void sec_smbios(void)
+{
+    section("SMBIOS / MACHINE IDENTITY");
+    const u8 *ep = find_cfg(&GUID_SMBIOS3);
+    bool v3 = ep != nullptr;
+    if (!ep) ep = find_cfg(&GUID_SMBIOS2);
+    if (!ep) { out("  no SMBIOS entry point in the configuration table\n"); return; }
+    g_have_smbios = true;
+
+    const u8 *tbl = nullptr;
+    size_t tsize = 0;
+    if (v3 && !memcmp(ep, "_SM3_", 5))
+    {
+        ROW("Entry point", "SMBIOS %u.%u.%u (64-bit, _SM3_)  checksum %s\n", ep[7], ep[8], ep[9], sum_ok(ep, ep[6]) ? "ok" : "BAD");
+        tbl = phys(rd64(ep + 16));
+        tsize = rd32(ep + 12);
+    }
+    else if (!memcmp(ep, "_SM_", 4))
+    {
+        ROW("Entry point", "SMBIOS %u.%u (32-bit, _SM_)  checksum %s\n", ep[6], ep[7], sum_ok(ep, ep[5]) ? "ok" : "BAD");
+        ROW("Structures", "%u, max size %u\n", (unsigned)rd16(ep + 28), (unsigned)rd16(ep + 8));
+        tbl = phys(rd32(ep + 24));
+        tsize = rd16(ep + 22);
+    }
+    else { out("  entry point signature not recognised\n"); return; }
+
+    ROW("Table", "@%p, %u bytes\n", (const void *)tbl, (unsigned)tsize);
+    if (!tbl || tsize < 8 || tsize > (4u << 20)) { out("  table size looks wrong\n"); return; }
+    sm_walk(tbl, tsize);
+}
+
+static EFI_GUID g_gv = EFI_GLOBAL_VARIABLE_GUID;
+static EFI_GUID g_sec_db = EFI_IMAGE_SECURITY_DATABASE_GUID;
+
+static int  g_secureboot = -1, g_setupmode = -1;
+static bool g_rt_time_ok, g_rt_vars_ok, g_rt_qvi_ok, g_rt_capsule_ok;
+static UINTN g_nvars;
+
+static const char *var_attr(u32 a)
+{
+    static char bufs[4][40];
+    static int idx;
+    char *o = bufs[idx++ & 3];
+    size_t p = 0;
+    static const struct { u32 bit; const char *n; } t[] = {
+        {EFI_VARIABLE_NON_VOLATILE,"NV"},{EFI_VARIABLE_BOOTSERVICE_ACCESS,"BS"},{EFI_VARIABLE_RUNTIME_ACCESS,"RT"},
+        {EFI_VARIABLE_HARDWARE_ERROR_RECORD,"HW"},{EFI_VARIABLE_TIME_BASED_AUTHENTICATED_WRITE_ACCESS,"AUTH"},
+        {EFI_VARIABLE_APPEND_WRITE,"APPEND"},
+    };
+    o[0] = 0;
+    for (size_t i = 0; i < ARRAY_LEN(t); i++)
+        if (a & t[i].bit) p += (size_t)snprintf(o + p, 40 - p, p ? ",%s" : "%s", t[i].n);
+    return o;
+}
+
+static u8 *getvar_alloc(const CHAR16 *name, EFI_GUID *g, UINTN *size, u32 *attr)
+{
+    UINTN sz = 0;
+    u32 a = 0;
+    EFI_STATUS st = RT->GetVariable((CHAR16 *)name, g, &a, &sz, nullptr);
+    if (st != EFI_BUFFER_TOO_SMALL) { if (size) *size = 0; return nullptr; }
+    u8 *buf = xalloc(sz + 4);
+    if (!buf) return nullptr;
+    UINTN got = sz;
+    if (RT->GetVariable((CHAR16 *)name, g, &a, &got, buf) != EFI_SUCCESS) { xfree(buf); return nullptr; }
+    if (size) *size = got;
+    if (attr) *attr = a;
+    return buf;
+}
+
+static UINTN var_size(const CHAR16 *name, EFI_GUID *g)
+{
+    UINTN sz = 0;
+    u32 a;
+    return RT->GetVariable((CHAR16 *)name, g, &a, &sz, nullptr) == EFI_BUFFER_TOO_SMALL ? sz : 0;
+}
+
+static int var_u8(const CHAR16 *name, EFI_GUID *g)
+{
+    u8 v = 0;
+    UINTN sz = 1;
+    u32 a;
+    return RT->GetVariable((CHAR16 *)name, g, &a, &sz, &v) == EFI_SUCCESS && sz == 1 ? v : -1;
+}
+
+static void boot_entry(u16 num, bool is_current)
+{
+    CHAR16 name[9];
+    static const char hex[] = "0123456789ABCDEF";
+    name[0] = 'B'; name[1] = 'o'; name[2] = 'o'; name[3] = 't';
+    name[4] = (CHAR16)hex[(num >> 12) & 15]; name[5] = (CHAR16)hex[(num >> 8) & 15];
+    name[6] = (CHAR16)hex[(num >> 4) & 15];  name[7] = (CHAR16)hex[num & 15];
+    name[8] = 0;
+
+    UINTN sz = 0;
+    u8 *b = getvar_alloc(name, &g_gv, &sz, nullptr);
+    if (!b || sz < 8) { out("  Boot%04X%s  (unreadable)\n", (unsigned)num, is_current ? " *" : ""); xfree(b); return; }
+
+    u32 attrs = rd32(b);
+    u16 fplen = rd16(b + 4);
+    const CHAR16 *desc = (const CHAR16 *)(b + 6);
+    size_t dl = 0;
+    while (6 + (dl + 1) * 2 <= sz && desc[dl]) dl++;
+    size_t fpoff = 6 + (dl + 1) * 2;
+    const char *path = "";
+    if (fplen && fpoff + fplen <= sz) path = dp_text((EFI_DEVICE_PATH_PROTOCOL *)(b + fpoff));
+    out("  Boot%04X%s %s  %-28s %s\n", (unsigned)num, is_current ? "*" : " ", (attrs & LOAD_OPTION_ACTIVE) ? "[active]  " : "[inactive]", w2a(desc), path);
+    xfree(b);
+}
+
+static void print_dp_var(const char *label, const CHAR16 *name)
+{
+    UINTN sz = 0;
+    u8 *b = getvar_alloc(name, &g_gv, &sz, nullptr);
+    if (!b) return;
+    if (sz >= 4) ROW(label, "%s\n", dp_text((EFI_DEVICE_PATH_PROTOCOL *)b));
+    xfree(b);
+}
+
+static void sec_runtime(void)
+{
+    section("RUNTIME SERVICES");
+
+    EFI_TIME t;
+    EFI_TIME_CAPABILITIES caps;
+    EFI_STATUS st = RT->GetTime(&t, &caps);
+    g_rt_time_ok = st == EFI_SUCCESS;
+    if (st == EFI_SUCCESS)
+    {
+        ROW("GetTime", "%04u-%02u-%02u %02u:%02u:%02u.%09u  tz=", (unsigned)t.Year, (unsigned)t.Month, (unsigned)t.Day, (unsigned)t.Hour,
+            (unsigned)t.Minute, (unsigned)t.Second, (unsigned)t.Nanosecond);
+        if (t.TimeZone == EFI_UNSPECIFIED_TIMEZONE) out("local/unspecified");
+        else out("UTC%+d:%02d", t.TimeZone / -60, (t.TimeZone < 0 ? -t.TimeZone : t.TimeZone) % 60);
+        out("  daylight=%d\n", (int)t.Daylight);
+        ROW("RTC capabilities", "resolution %u Hz, accuracy %u ppm, sets-to-zero %s\n", (unsigned)caps.Resolution,
+            (unsigned)(caps.Accuracy / 1000000u), yn(caps.SetsToZero));
+    }
+    else ROW("GetTime", "%s\n", stat(st));
+
+    BOOLEAN en = 0, pend = 0;
+    EFI_TIME wt;
+    st = RT->GetWakeupTime ? RT->GetWakeupTime(&en, &pend, &wt) : EFI_UNSUPPORTED;
+    if (st == EFI_SUCCESS) ROW("Wakeup timer", "supported, enabled=%d pending=%d\n", (int)en, (int)pend);
+    else ROW("Wakeup timer", "%s\n", stat(st));
+
+    st = EFI_UNSUPPORTED;
+    if (RT->QueryVariableInfo)
+    {
+        static const struct { u32 attr; const char *n; } q[] = {
+            { EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS, "non-volatile store" },
+            { EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS, "volatile store" },
+        };
+        for (size_t i = 0; i < ARRAY_LEN(q); i++)
+        {
+            u64 maxs = 0, rem = 0, maxv = 0;
+            st = RT->QueryVariableInfo(q[i].attr, &maxs, &rem, &maxv);
+            if (st == EFI_SUCCESS)
+            {
+                g_rt_qvi_ok = true;
+                ROW(q[i].n, "total %s, free %s, max single variable %s\n", fsz(maxs), fsz(rem), fsz(maxv));
+            }
+            else ROW(q[i].n, "QueryVariableInfo: %s\n", stat(st));
+        }
+    }
+    else ROW("Variable store", "QueryVariableInfo not provided\n");
+
+    {
+        UINTN cap = 512;
+        CHAR16 *nm = xalloc(cap);
+        EFI_GUID guid;
+        memset(&guid, 0, sizeof(guid));
+        g_nvars = 0;
+        while (nm)
+        {
+            UINTN sz = cap;
+            EFI_STATUS r = RT->GetNextVariableName(&sz, nm, &guid);
+            if (r == EFI_BUFFER_TOO_SMALL)
+            {
+                CHAR16 *nn = xalloc(sz);
+                if (!nn) break;
+                memcpy(nn, nm, cap);
+                xfree(nm);
+                nm = nn;
+                cap = sz;
+                continue;
+            }
+            if (r != EFI_SUCCESS) break;
+            g_nvars++;
+        }
+        xfree(nm);
+        g_rt_vars_ok = g_nvars > 0;
+        ROW("Variables stored", "%u\n", (unsigned)g_nvars);
+    }
+
+    if (RT->QueryCapsuleCapabilities)
+    {
+        EFI_CAPSULE_HEADER ch;
+        memset(&ch, 0, sizeof(ch));
+        ch.HeaderSize = sizeof(ch);
+        ch.CapsuleImageSize = sizeof(ch);
+        EFI_CAPSULE_HEADER *arr[1] = { &ch };
+        u64 maxsz = 0;
+        EFI_RESET_TYPE rtype = EfiResetCold;
+        st = RT->QueryCapsuleCapabilities(arr, 1, &maxsz, &rtype);
+        g_rt_capsule_ok = st == EFI_SUCCESS;
+        if (st == EFI_SUCCESS) ROW("Capsule (probe)", "max %s, reset type %d\n", fsz(maxsz), (int)rtype);
+        else ROW("Capsule (probe)", "QueryCapsuleCapabilities(blank capsule): %s\n", stat(st));
+    }
+    else ROW("Capsule (probe)", "QueryCapsuleCapabilities not provided\n");
+    ROW("ResetSystem", "provided: %s (not invoked)\n", yn(RT->ResetSystem != nullptr));
+
+    UINTN sz = 0;
+    u8 *b = getvar_alloc(u"OsIndicationsSupported", &g_gv, &sz, nullptr);
+    if (b && sz >= 8)
+    {
+        u64 v = rd64(b);
+        ROW("OsIndicationsSupported", "0x%llx\n", (ull)v);
+        static const struct { u64 bit; const char *n; } f[] = {
+            {0x01,"boot-to-firmware-UI"},{0x02,"timestamp-revocation"},{0x04,"file-capsule-delivery"},{0x08,"FMP-capsule"},
+            {0x10,"capsule-result-var"},{0x20,"start-OS-recovery"},{0x40,"start-platform-recovery"},{0x80,"JSON-config-refresh"},
+        };
+        list_begin("      ");
+        for (size_t i = 0; i < ARRAY_LEN(f); i++) if (v & f[i].bit) list_item(f[i].n, "      ");
+        list_end();
+    }
+    xfree(b);
+
+    b = getvar_alloc(u"PlatformLang", &g_gv, &sz, nullptr);
+    if (b) { ROW("PlatformLang", "%s\n", sanitize(b, sz)); xfree(b); }
+    b = getvar_alloc(u"PlatformLangCodes", &g_gv, &sz, nullptr);
+    if (b) { ROW("PlatformLangCodes", "%u bytes\n", (unsigned)sz); xfree(b); }
+    b = getvar_alloc(u"Timeout", &g_gv, &sz, nullptr);
+    if (b && sz >= 2) { ROW("Boot menu timeout", "%u s\n", (unsigned)rd16(b)); }
+    xfree(b);
+    b = getvar_alloc(u"BootOptionSupport", &g_gv, &sz, nullptr);
+    if (b && sz >= 4) ROW("BootOptionSupport", "0x%08x\n", (unsigned)rd32(b));
+    xfree(b);
+    print_dp_var("ConIn device path", u"ConIn");
+    print_dp_var("ConOut device path", u"ConOut");
+    print_dp_var("ErrOut device path", u"ErrOut");
+
+    int cur = -1;
+    b = getvar_alloc(u"BootCurrent", &g_gv, &sz, nullptr);
+    if (b && sz >= 2) { cur = rd16(b); ROW("BootCurrent", "Boot%04X\n", (unsigned)cur); }
+    xfree(b);
+    b = getvar_alloc(u"BootNext", &g_gv, &sz, nullptr);
+    if (b && sz >= 2) ROW("BootNext", "Boot%04X\n", (unsigned)rd16(b));
+    xfree(b);
+
+    b = getvar_alloc(u"BootOrder", &g_gv, &sz, nullptr);
+    if (b && sz >= 2)
+    {
+        out("\n  Boot options (BootOrder: %u entries, * = this boot)\n", (unsigned)(sz / 2));
+        for (UINTN i = 0; i < sz / 2 && i < 32; i++) boot_entry(rd16(b + i * 2), cur == (int)rd16(b + i * 2));
+    }
+    else out("\n  no BootOrder variable\n");
+    xfree(b);
+}
+
+static void app_variables(void)
+{
+    section("APPENDIX: ALL UEFI VARIABLES");
+    UINTN cap = 512;
+    CHAR16 *nm = xalloc(cap);
+    EFI_GUID guid;
+    memset(&guid, 0, sizeof(guid));
+    UINTN n = 0;
+    u64 total = 0;
+    out("  %-36s %-26s %-12s %s\n", "Vendor GUID", "Name", "Attributes", "Size");
+    while (nm)
+    {
+        UINTN sz = cap;
+        EFI_STATUS r = RT->GetNextVariableName(&sz, nm, &guid);
+        if (r == EFI_BUFFER_TOO_SMALL)
+        {
+            CHAR16 *nn = xalloc(sz);
+            if (!nn) break;
+            memcpy(nn, nm, cap);
+            xfree(nm);
+            nm = nn;
+            cap = sz;
+            continue;
+        }
+        if (r != EFI_SUCCESS) break;
+        UINTN vs = 0;
+        u32 at = 0;
+        RT->GetVariable(nm, &guid, &at, &vs, nullptr);
+        n++;
+        total += vs;
+        out("  %-36s %-26s %-12s %u\n", gstr(&guid), w2a(nm), var_attr(at), (unsigned)vs);
+    }
+    xfree(nm);
+    out("  %u variables, %s of data\n", (unsigned)n, fsz(total));
+}
+
+typedef struct { UINT8 Major, Minor; } Tcg2Ver;
+typedef struct {
+    UINT8   Size;
+    Tcg2Ver StructureVersion;
+    Tcg2Ver ProtocolVersion;
+    UINT32  HashAlgorithmBitmap;
+    UINT32  SupportedEventLogs;
+    BOOLEAN TPMPresentFlag;
+    UINT16  MaxCommandSize;
+    UINT16  MaxResponseSize;
+    UINT32  ManufacturerID;
+    UINT32  NumberOfPCRBanks;
+    UINT32  ActivePcrBanks;
+} Tcg2Cap;
+typedef struct Tcg2Protocol Tcg2Protocol;
+struct Tcg2Protocol { EFI_STATUS (EFIAPI *GetCapability)(Tcg2Protocol *This, Tcg2Cap *Cap); };
+
+static bool g_tpm_present;
+
+static void sec_security(void)
+{
+    section("SECURITY");
+    g_secureboot = var_u8(u"SecureBoot", &g_gv);
+    g_setupmode  = var_u8(u"SetupMode", &g_gv);
+    int audit = var_u8(u"AuditMode", &g_gv), deployed = var_u8(u"DeployedMode", &g_gv), vendor = var_u8(u"VendorKeys", &g_gv);
+
+    ROW("Secure Boot", "%s\n", g_secureboot < 0 ? "variable not present (not supported)" : g_secureboot ? "ENABLED" : "disabled");
+    if (g_setupmode >= 0) ROW("Setup mode", "%s\n", g_setupmode ? "yes (no Platform Key enrolled)" : "no (PK enrolled)");
+    if (audit >= 0) ROW("Audit mode", "%s\n", yn(audit));
+    if (deployed >= 0) ROW("Deployed mode", "%s\n", yn(deployed));
+    if (vendor >= 0) ROW("Vendor keys unmodified", "%s\n", yn(vendor));
+
+    static const struct { const CHAR16 *n; EFI_GUID *g; const char *label; } keys[] = {
+        { u"PK", &g_gv, "PK (platform key)" }, { u"KEK", &g_gv, "KEK" },
+        { u"db", &g_sec_db, "db (allowed)" },  { u"dbx", &g_sec_db, "dbx (revoked)" },
+        { u"dbt", &g_sec_db, "dbt (timestamp)" }, { u"dbr", &g_sec_db, "dbr (recovery)" },
+    };
+    for (size_t i = 0; i < ARRAY_LEN(keys); i++)
+    {
+        UINTN s = var_size(keys[i].n, keys[i].g);
+        if (s) ROW(keys[i].label, "%u bytes\n", (unsigned)s);
+        else   ROW(keys[i].label, "absent/empty\n");
+    }
+
+    Tcg2Protocol *tcg = proto_any(&GUID_TCG2);
+    if (tcg && tcg->GetCapability)
+    {
+        Tcg2Cap cap;
+        memset(&cap, 0, sizeof(cap));
+        cap.Size = sizeof(cap);
+        EFI_STATUS st = tcg->GetCapability(tcg, &cap);
+        if (st == EFI_SUCCESS)
+        {
+            g_tpm_present = cap.TPMPresentFlag;
+            ROW("TPM (TCG2)", "%s, protocol %u.%u\n", cap.TPMPresentFlag ? "present" : "protocol installed, TPM absent",
+                cap.ProtocolVersion.Major, cap.ProtocolVersion.Minor);
+            list_begin("    PCR banks: ");
+            if (cap.HashAlgorithmBitmap & 1)    list_item("SHA1", "    ");
+            if (cap.HashAlgorithmBitmap & 2)    list_item("SHA256", "    ");
+            if (cap.HashAlgorithmBitmap & 4)    list_item("SHA384", "    ");
+            if (cap.HashAlgorithmBitmap & 8)    list_item("SHA512", "    ");
+            if (cap.HashAlgorithmBitmap & 0x10) list_item("SM3-256", "    ");
+            list_end();
+            ROW("  Active banks / max cmd", "0x%x / %u bytes (max response %u)\n", (unsigned)cap.ActivePcrBanks,
+                (unsigned)cap.MaxCommandSize, (unsigned)cap.MaxResponseSize);
+            u32 m = cap.ManufacturerID;
+            char mid[5] = { (char)(m >> 24), (char)(m >> 16), (char)(m >> 8), (char)m, 0 };
+            for (int i = 0; i < 4; i++) if (mid[i] < 0x20 || mid[i] > 0x7e) mid[i] = '.';
+            ROW("  Manufacturer ID", "0x%08x '%s'   event logs: %s%s\n", (unsigned)m, mid,
+                (cap.SupportedEventLogs & 1) ? "TCG1.2 " : "", (cap.SupportedEventLogs & 2) ? "TCG2" : "");
+        }
+        else ROW("TPM (TCG2)", "GetCapability: %s\n", stat(st));
+    }
+    else if (proto_count(&GUID_TCG1)) { g_tpm_present = true; ROW("TPM", "TCG 1.2 protocol installed\n"); }
+    else ROW("TPM", "no TCG2/TCG protocol\n");
+}
+
+static void sec_timing(void)
+{
+    section("TIMING");
+    EFI_TIMESTAMP_PROTOCOL *ts = proto_any(&GUID_TIMESTAMP);
+    if (ts && ts->GetProperties)
+    {
+        EFI_TIMESTAMP_PROPERTIES p;
+        if (ts->GetProperties(&p) == EFI_SUCCESS)
+            ROW("Timestamp protocol", "%llu Hz (%llu MHz), counter ends at 0x%llx\n", (ull)p.Frequency, (ull)(p.Frequency / 1000000), (ull)p.EndValue);
+        if (ts->GetTimestamp) ROW("  current value", "%llu\n", (ull)ts->GetTimestamp());
+    }
+    else ROW("Timestamp protocol", "not present\n");
+
+    EFI_TIME a, b;
+    if (RT->GetTime(&a, nullptr) != EFI_SUCCESS) { ROW("TSC vs RTC", "GetTime failed, skipped\n"); return; }
+    u8 s0 = a.Second;
+    u64 t0 = 0, t1 = 0;
+    int phase = 0;
+    for (int i = 0; i < 4000 && phase < 2; i++)
+    {
+        BS->Stall(1000);
+        if (RT->GetTime(&b, nullptr) != EFI_SUCCESS) break;
+        if (b.Second != s0)
+        {
+            u64 now = __builtin_ia32_rdtsc();
+            if (phase == 0) t0 = now; else t1 = now;
+            phase++;
+            s0 = b.Second;
+        }
+    }
+    if (phase == 2)
+    {
+        u64 mhz = (t1 - t0) / 1000000;
+        ROW("TSC vs RTC", "~%llu MHz over one RTC second  (Stall-based estimate: %llu MHz)\n", (ull)mhz, (ull)g_tsc_mhz);
+        if (g_tsc_mhz) ROW("Stall() accuracy", "%s (%+lld%%)\n", (mhz * 100 / g_tsc_mhz >= 95 && mhz * 100 / g_tsc_mhz <= 105) ? "within 5%" : "OFF by more than 5%",
+                           (long long)((long long)(g_tsc_mhz * 100 / (mhz ? mhz : 1)) - 100));
+    }
+    else ROW("TSC vs RTC", "RTC did not tick in time, skipped\n");
+}
+
+static EFI_HANDLE g_boot_dev;
+
+static void sec_image(void)
+{
+    section("THIS IMAGE");
+    EFI_LOADED_IMAGE_PROTOCOL *li = proto_on(__uefi_image, &GUID_LI);
+    if (!li) { out("  no LoadedImage protocol on the image handle\n"); return; }
+    g_boot_dev = li->DeviceHandle;
+    ROW("Image base / size", "%p / %s (%llu bytes)\n", li->ImageBase, fsz(li->ImageSize), (ull)li->ImageSize);
+    ROW("Code / data memory type", "%s / %s\n", li->ImageCodeType < 16 ? g_memtype[li->ImageCodeType] : "?",
+        li->ImageDataType < 16 ? g_memtype[li->ImageDataType] : "?");
+    ROW("LoadedImage revision", "0x%x\n", (unsigned)li->Revision);
+    ROW("Image handle / parent", "%p / %p\n", __uefi_image, li->ParentHandle);
+    ROW("Loaded from device", "%s\n", handle_dp(li->DeviceHandle));
+    ROW("File path", "%s\n", dp_text(li->FilePath));
+    ROW("Stack (approx)", "%p\n", (void *)&li);
+    if (li->LoadOptionsSize)
+    {
+        const u8 *o = li->LoadOptions;
+        UINTN n = li->LoadOptionsSize;
+        ROW("Load options", "%u bytes: ", (unsigned)n);
+        if (n >= 2 && o[1] == 0) out("\"%s\"\n", w2a((const CHAR16 *)o));
+        else { hexline(o, n > 32 ? 32 : n); out("\n"); }
+    }
+    else ROW("Load options", "none\n");
+    ROW("Shell present", "%s\n", yn(proto_count(&GUID_SHELL) > 0));
+}
+
+static void sec_console(void)
+{
+    section("CONSOLE / INPUT");
+    EFI_SIMPLE_TEXT_OUTPUT *o = ST->ConOut;
+    if (o && o->Mode)
+    {
+        ROW("ConOut", "%p  mode %d of %d, attribute 0x%x, cursor %d,%d %s\n", (void *)o, (int)o->Mode->Mode, (int)o->Mode->MaxMode,
+            (unsigned)o->Mode->Attribute, (int)o->Mode->CursorColumn, (int)o->Mode->CursorRow, o->Mode->CursorVisible ? "(visible)" : "(hidden)");
+        ROW("StdErr is ConOut", "%s\n", yn(ST->StdErr == ST->ConOut));
+        list_begin("  Text modes:  ");
+        for (int m = 0; m < o->Mode->MaxMode && m < 48; m++)
+        {
+            UINTN c = 0, r = 0;
+            char buf[24];
+            if (o->QueryMode(o, (UINTN)m, &c, &r) == EFI_SUCCESS) snprintf(buf, sizeof(buf), "%d:%ux%u%s", m, (unsigned)c, (unsigned)r, m == o->Mode->Mode ? "*" : "");
+            else snprintf(buf, sizeof(buf), "%d:n/a", m);
+            list_item(buf, "    ");
+        }
+        list_end();
+
+        static CHAR16 t_box[]   = u"\u2500\u2502\u250C\u2510\u2514\u2518";
+        static CHAR16 t_blk[]   = u"\u2588\u2591";
+        static CHAR16 t_arr[]   = u"\u2190\u2191\u2192\u2193";
+        static CHAR16 t_lat[]   = u"\u00e9\u00fc\u00f1";
+        static CHAR16 t_cjk[]   = u"\u4e2d\u6587";
+        ROW("Glyph support", "box-drawing=%s block=%s arrows=%s latin1=%s CJK=%s\n", yn(o->TestString(o, t_box) == EFI_SUCCESS),
+            yn(o->TestString(o, t_blk) == EFI_SUCCESS), yn(o->TestString(o, t_arr) == EFI_SUCCESS),
+            yn(o->TestString(o, t_lat) == EFI_SUCCESS), yn(o->TestString(o, t_cjk) == EFI_SUCCESS));
+    }
+    ROW("ConIn", "%p  (Simple Text Input Ex handles: %u)\n", (void *)ST->ConIn, (unsigned)proto_count(&GUID_TXTINEX));
+
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_PTR, &n);
+    ROW("Simple pointers", "%u\n", (unsigned)n);
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_SIMPLE_POINTER_PROTOCOL *p = proto_on(h[i], &GUID_PTR);
+        if (p && p->Mode)
+            out("    [%u] resolution %llu x %llu x %llu counts/mm, left=%d right=%d  %s\n", (unsigned)i, (ull)p->Mode->ResolutionX,
+                (ull)p->Mode->ResolutionY, (ull)p->Mode->ResolutionZ, (int)p->Mode->LeftButton, (int)p->Mode->RightButton, handle_dp(h[i]));
+    }
+    xfree(h);
+    h = handles_of(&GUID_ABSPTR, &n);
+    ROW("Absolute pointers", "%u\n", (unsigned)n);
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_ABSOLUTE_POINTER_PROTOCOL *p = proto_on(h[i], &GUID_ABSPTR);
+        if (p && p->Mode)
+            out("    [%u] X %llu..%llu  Y %llu..%llu  Z %llu..%llu  attrs 0x%x\n", (unsigned)i, (ull)p->Mode->AbsoluteMinX, (ull)p->Mode->AbsoluteMaxX,
+                (ull)p->Mode->AbsoluteMinY, (ull)p->Mode->AbsoluteMaxY, (ull)p->Mode->AbsoluteMinZ, (ull)p->Mode->AbsoluteMaxZ, (unsigned)p->Mode->Attributes);
+    }
+    xfree(h);
+    h = handles_of(&GUID_SERIAL, &n);
+    ROW("Serial ports", "%u\n", (unsigned)n);
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_SERIAL_IO_PROTOCOL *s = proto_on(h[i], &GUID_SERIAL);
+        if (s && s->Mode)
+            out("    [%u] %llu baud %u-%s-%u  fifo %u  rev 0x%x  %s\n", (unsigned)i, (ull)s->Mode->BaudRate, (unsigned)s->Mode->DataBits,
+                s->Mode->Parity == 1 ? "N" : s->Mode->Parity == 2 ? "E" : s->Mode->Parity == 3 ? "O" : "D", (unsigned)s->Mode->StopBits,
+                (unsigned)s->Mode->ReceiveFifoDepth, (unsigned)s->Revision, handle_dp(h[i]));
+    }
+    xfree(h);
+}
+
+static bool g_gop_direct;
+static unsigned g_gop_count;
+
+static const char *pixfmt(const EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *i)
+{
+    static char b[40];
+    switch (i->PixelFormat)
+    {
+        case PixelRedGreenBlueReserved8BitPerColor: return "RGBX8";
+        case PixelBlueGreenRedReserved8BitPerColor: return "BGRX8";
+        case PixelBitMask:
+            snprintf(b, sizeof(b), "mask r%x g%x b%x", (unsigned)i->PixelInformation.RedMask, (unsigned)i->PixelInformation.GreenMask, (unsigned)i->PixelInformation.BlueMask);
+            return b;
+        case PixelBltOnly: return "BltOnly";
+        default: return "?";
+    }
+}
+
+static void edid_dump(const u8 *e, UINTN n)
+{
+    if (n < 128 || memcmp(e, "\x00\xff\xff\xff\xff\xff\xff\x00", 8)) { out("    EDID: %u bytes, header invalid\n", (unsigned)n); return; }
+    u16 m = (u16)((e[8] << 8) | e[9]);
+    char id[4] = { (char)('@' + ((m >> 10) & 31)), (char)('@' + ((m >> 5) & 31)), (char)('@' + (m & 31)), 0 };
+    char name[14] = "";
+    for (int d = 54; d <= 108; d += 18)
+        if (e[d] == 0 && e[d + 1] == 0 && e[d + 3] == 0xFC)
+        {
+            size_t k = 0;
+            for (; k < 13 && e[d + 5 + k] != '\n' && e[d + 5 + k]; k++) name[k] = (char)e[d + 5 + k];
+            name[k] = 0;
+        }
+    unsigned pclk = (unsigned)rd16(e + 54);
+    unsigned ha = e[56] | ((e[58] & 0xF0) << 4), va = e[59] | ((e[61] & 0xF0) << 4);
+    out("    EDID %u.%u  maker %s  product 0x%04x  serial 0x%08x  week %u/%u  size %ux%u cm  name '%s'\n", e[18], e[19], id,
+        (unsigned)rd16(e + 10), (unsigned)rd32(e + 12), e[16], 1990u + e[17], e[21], e[22], name);
+    if (pclk) out("    preferred timing %ux%u @ pixel clock %u.%02u MHz\n", ha, va, pclk / 100, pclk % 100);
+    out("    extension blocks %u, input %s\n", e[126], (e[20] & 0x80) ? "digital" : "analog");
+}
+
+static void sec_graphics(void)
+{
+    section("GRAPHICS");
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_GOP, &n);
+    u64 shown[16];
+    unsigned nshown = 0;
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_GRAPHICS_OUTPUT_PROTOCOL *g = proto_on(h[i], &GUID_GOP);
+        if (!g) continue;
+        u64 key = (g->Mode && g->Mode->FrameBufferBase) ? g->Mode->FrameBufferBase : (u64)(uintptr_t)g;
+        bool dup = false;
+        for (unsigned k = 0; k < nshown; k++) if (shown[k] == key) dup = true;
+        if (!dup && nshown < 16) shown[nshown++] = key;
+    }
+    g_gop_count = nshown;
+    ROW("GOP instances", "%u distinct interface(s) on %u handle(s)   (legacy UGA Draw: %u)\n", nshown, (unsigned)n, (unsigned)proto_count(&GUID_UGA));
+    nshown = 0;
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_GRAPHICS_OUTPUT_PROTOCOL *g = proto_on(h[i], &GUID_GOP);
+        if (!g || !g->Mode || !g->Mode->Info) continue;
+        u64 key = g->Mode->FrameBufferBase ? g->Mode->FrameBufferBase : (u64)(uintptr_t)g;
+        bool dup = false;
+        for (unsigned k = 0; k < nshown; k++) if (shown[k] == key) dup = true;
+        if (dup || nshown >= 16) continue;
+        shown[nshown++] = key;
+        EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *m = g->Mode;
+        out("\n  GOP %u  handle %p  %s\n", nshown - 1, h[i], handle_dp(h[i]));
+        ROW("  Current mode", "%u of %u: %ux%u, %s, stride %u px\n", (unsigned)m->Mode, (unsigned)m->MaxMode, (unsigned)m->Info->HorizontalResolution,
+            (unsigned)m->Info->VerticalResolution, pixfmt(m->Info), (unsigned)m->Info->PixelsPerScanLine);
+        ROW("  Framebuffer", "0x%llx, %s%s\n", (ull)m->FrameBufferBase, fsz(m->FrameBufferSize), m->FrameBufferBase ? "" : "  (none: Blt only)");
+        ROW("  Mode info version", "%u\n", (unsigned)m->Info->Version);
+        if (nshown == 1)
+            g_gop_direct = m->FrameBufferBase && (m->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor ||
+                                                  m->Info->PixelFormat == PixelBlueGreenRedReserved8BitPerColor);
+        list_begin("  Modes: ");
+        for (u32 k = 0; k < m->MaxMode && k < 128; k++)
+        {
+            UINTN sz = 0;
+            EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = nullptr;
+            char buf[28];
+            if (g->QueryMode(g, k, &sz, &mi) == EFI_SUCCESS && mi)
+            {
+                snprintf(buf, sizeof(buf), "%u:%ux%u%s", (unsigned)k, (unsigned)mi->HorizontalResolution, (unsigned)mi->VerticalResolution,
+                         k == m->Mode ? "*" : "");
+                BS->FreePool(mi);
+            }
+            else snprintf(buf, sizeof(buf), "%u:n/a", (unsigned)k);
+            list_item(buf, "    ");
+        }
+        list_end();
+
+        EFI_EDID_DISCOVERED_PROTOCOL *e = proto_on(h[i], &GUID_EDID_ACT);
+        const char *kind = "active";
+        if (!e || !e->SizeOfEdid) { e = proto_on(h[i], &GUID_EDID_DISC); kind = "discovered"; }
+        if (e && e->SizeOfEdid && e->Edid) { out("  Monitor (%s EDID)\n", kind); edid_dump(e->Edid, e->SizeOfEdid); }
+        else out("  no EDID exposed for this GOP\n");
+    }
+    xfree(h);
+}
+
+static unsigned g_nvolumes, g_ndisks;
+
+static void list_root(EFI_FILE_PROTOCOL *root)
+{
+    u8 buf[512];
+    unsigned n = 0;
+    for (;;)
+    {
+        UINTN sz = sizeof(buf);
+        if (root->Read(root, &sz, buf) != EFI_SUCCESS || sz == 0) break;
+        EFI_FILE_INFO *fi = (EFI_FILE_INFO *)buf;
+        if (n < 24)
+            out("      %-4s %12s  %s\n", (fi->Attribute & EFI_FILE_DIRECTORY) ? "<D>" : "", (fi->Attribute & EFI_FILE_DIRECTORY) ? "" : fsz(fi->FileSize), w2a(fi->FileName));
+        n++;
+    }
+    if (n > 24) out("      ... %u more\n", n - 24);
+}
+
+static void sec_storage(void)
+{
+    section("STORAGE");
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_BLKIO, &n);
+    ROW("Block I/O devices", "%u    (Block I/O 2: %u, Disk I/O: %u, Disk I/O 2: %u)\n", (unsigned)n, (unsigned)proto_count(&GUID_BLKIO2),
+        (unsigned)proto_count(&GUID_DISKIO), (unsigned)proto_count(&GUID_DISKIO2));
+    ROW("Controllers", "NVMe %u, ATA/AHCI %u, SCSI %u, SD/MMC %u, USB I/O %u\n", (unsigned)proto_count(&GUID_NVME), (unsigned)proto_count(&GUID_ATAPT),
+        (unsigned)proto_count(&GUID_SCSIPT), (unsigned)proto_count(&GUID_SDMMC), (unsigned)proto_count(&GUID_USBIO));
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_BLOCK_IO_PROTOCOL *b = proto_on(h[i], &GUID_BLKIO);
+        if (!b || !b->Media) continue;
+        EFI_BLOCK_IO_MEDIA *m = b->Media;
+        if (!m->LogicalPartition) g_ndisks++;
+        u64 bytes = (m->LastBlock + 1) * (u64)m->BlockSize;
+        out("\n  [%u] %s  %s%s%s%s%s\n", (unsigned)i, m->LogicalPartition ? "partition" : "disk     ", m->MediaPresent ? fsz(bytes) : "no media",
+            m->RemovableMedia ? "  removable" : "", m->ReadOnly ? "  read-only" : "", m->WriteCaching ? "  write-cache" : "", h[i] == g_boot_dev ? "  <-- boot device" : "");
+        out("      block %u B, last LBA %llu, io-align %u, rev 0x%llx", (unsigned)m->BlockSize, (ull)m->LastBlock, (unsigned)m->IoAlign, (ull)b->Revision);
+        if (b->Revision >= EFI_BLOCK_IO_PROTOCOL_REVISION2 && m->LogicalBlocksPerPhysicalBlock)
+            out(", physical block %u B", (unsigned)(m->BlockSize * m->LogicalBlocksPerPhysicalBlock));
+        out("\n      %s\n", handle_dp(h[i]));
+        EFI_PARTITION_INFO_PROTOCOL *pi = proto_on(h[i], &GUID_PARTINFO);
+        if (pi)
+        {
+            if (pi->Type == PARTITION_TYPE_GPT)
+                out("      GPT '%s'  type %s%s\n", w2a(pi->Info.Gpt.PartitionName), gstr(&pi->Info.Gpt.PartitionTypeGUID), pi->System ? "  (EFI System Partition)" : "");
+            else if (pi->Type == PARTITION_TYPE_MBR)
+                out("      MBR type 0x%02x  start LBA %u  size %u sectors%s\n", pi->Info.Mbr.OSIndicator, (unsigned)pi->Info.Mbr.StartingLBA,
+                    (unsigned)pi->Info.Mbr.SizeInLBA, pi->System ? "  (EFI System Partition)" : "");
+        }
+    }
+    xfree(h);
+
+    static EFI_GUID fsinfo = EFI_FILE_SYSTEM_INFO_GUID;
+    h = handles_of(&GUID_SFS, &n);
+    g_nvolumes = (unsigned)n;
+    out("\n  FAT/Simple File System volumes: %u\n", (unsigned)n);
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *sfs = proto_on(h[i], &GUID_SFS);
+        EFI_FILE_PROTOCOL *root = nullptr;
+        if (!sfs) continue;
+        EFI_STATUS st = sfs->OpenVolume(sfs, &root);
+        if (st != EFI_SUCCESS || !root) { out("  volume %u: OpenVolume %s  %s\n", (unsigned)i, stat(st), handle_dp(h[i])); continue; }
+        u8 buf[256];
+        UINTN sz = sizeof(buf);
+        out("  volume %u%s  rev 0x%llx\n", (unsigned)i, h[i] == g_boot_dev ? " (boot volume)" : "", (ull)sfs->Revision);
+        if (root->GetInfo(root, &fsinfo, &sz, buf) == EFI_SUCCESS)
+        {
+            EFI_FILE_SYSTEM_INFO *fi = (EFI_FILE_SYSTEM_INFO *)buf;
+            out("      label '%s'  size %s  free %s  block %u B%s\n", w2a(fi->VolumeLabel), fsz(fi->VolumeSize), fsz(fi->FreeSpace),
+                (unsigned)fi->BlockSize, fi->ReadOnly ? "  read-only" : "");
+        }
+        out("      %s\n", handle_dp(h[i]));
+        if (h[i] == g_boot_dev) { out("      root directory:\n"); list_root(root); }
+        root->Close(root);
+    }
+    xfree(h);
+}
+
+static unsigned g_nics;
+
+static void ip4cfg_dump(EFI_IP4_CONFIG2_PROTOCOL *c)
+{
+    UINTN sz = sizeof(EFI_IP4_CONFIG2_INTERFACE_INFO) + 16 * sizeof(EFI_IP4_ROUTE_TABLE);
+    u8 *buf = xalloc(sz);
+    if (!buf) return;
+    EFI_STATUS st = c->GetData(c, Ip4Config2DataTypeInterfaceInfo, &sz, buf);
+    if (st == EFI_BUFFER_TOO_SMALL)
+    {
+        xfree(buf);
+        buf = xalloc(sz);
+        if (!buf) return;
+        st = c->GetData(c, Ip4Config2DataTypeInterfaceInfo, &sz, buf);
+    }
+    if (st == EFI_SUCCESS)
+    {
+        EFI_IP4_CONFIG2_INTERFACE_INFO *ii = (EFI_IP4_CONFIG2_INTERFACE_INFO *)buf;
+        out("      IPv4 interface '%s': %s / %s  routes %u\n", w2a(ii->Name), ip4_str(ii->StationAddress.Addr), ip4_str(ii->SubnetMask.Addr), (unsigned)ii->RouteTableSize);
+        for (u32 r = 0; r < ii->RouteTableSize && r < 16 && ii->RouteTable; r++)
+            out("        route %s/%s via %s\n", ip4_str(ii->RouteTable[r].SubnetAddress.Addr), ip4_str(ii->RouteTable[r].SubnetMask.Addr),
+                ip4_str(ii->RouteTable[r].GatewayAddress.Addr));
+    }
+    else out("      IP4Config2 interface info: %s\n", stat(st));
+    xfree(buf);
+
+    u32 pol = 0;
+    sz = sizeof(pol);
+    if (c->GetData(c, Ip4Config2DataTypePolicy, &sz, &pol) == EFI_SUCCESS) out("      policy: %s\n", pol == Ip4Config2PolicyDhcp ? "DHCP" : "static");
+
+    u8 dns[64];
+    sz = sizeof(dns);
+    if (c->GetData(c, Ip4Config2DataTypeDnsServer, &sz, dns) == EFI_SUCCESS && sz >= 4)
+        for (UINTN k = 0; k + 4 <= sz && k < 16; k += 4) out("      DNS %s\n", ip4_str(dns + k));
+}
+
+static void sec_network(void)
+{
+    section("NETWORK");
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_SNP, &n);
+    EFI_SIMPLE_NETWORK_PROTOCOL *uniq[32];
+    unsigned nu = 0;
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_SIMPLE_NETWORK_PROTOCOL *s = proto_on(h[i], &GUID_SNP);
+        bool dup = false;
+        for (unsigned k = 0; k < nu; k++) if (uniq[k] == s) dup = true;
+        if (s && !dup && nu < 32) uniq[nu++] = s;
+    }
+    g_nics = nu;
+    ROW("Network interfaces (SNP)", "%u   (%u SNP handles incl. protocol child handles)\n", nu, (unsigned)n);
+    ROW("Stack", "MNP %u  ARP %u  IPv4 %u  IPv6 %u  IP4Config2 %u\n", (unsigned)proto_count(&GUID_MNP), (unsigned)proto_count(&GUID_ARP),
+        (unsigned)proto_count(&GUID_IP4), (unsigned)proto_count(&GUID_IP6), (unsigned)proto_count(&GUID_IP4CFG2));
+    ROW("Transport", "TCP4 SB %u  UDP4 SB %u  TCP6 %u  DHCP4 %u  DHCP6 SB %u  DNS4 SB %u\n", (unsigned)proto_count(&GUID_TCP4SB),
+        (unsigned)proto_count(&GUID_UDP4SB), (unsigned)proto_count(&GUID_TCP6), (unsigned)proto_count(&GUID_DHCP4), (unsigned)proto_count(&GUID_DHCP6SB),
+        (unsigned)proto_count(&GUID_DNS4SB));
+    ROW("Application", "HTTP SB %u  TLS SB %u  PXE %u  MTFTP4 SB %u  VLAN %u\n", (unsigned)proto_count(&GUID_HTTPSB), (unsigned)proto_count(&GUID_TLSSB),
+        (unsigned)proto_count(&GUID_PXE), (unsigned)proto_count(&GUID_MTFTP4SB), (unsigned)proto_count(&GUID_VLAN));
+    ROW("RNG protocol", "%u  (informational: some edk2 builds want one before the IP stack starts)\n", (unsigned)proto_count(&GUID_RNG));
+
+    for (unsigned u = 0; u < nu; u++)
+    {
+        EFI_SIMPLE_NETWORK_PROTOCOL *s = uniq[u];
+        EFI_HANDLE hn = nullptr;
+        EFI_IP4_CONFIG2_PROTOCOL *c = nullptr;
+        for (UINTN i = 0; i < n; i++)
+        {
+            if (proto_on(h[i], &GUID_SNP) != s) continue;
+            if (!hn) hn = h[i];
+            if (!c) c = proto_on(h[i], &GUID_IP4CFG2);
+        }
+        if (!s->Mode) continue;
+        EFI_SIMPLE_NETWORK_MODE *m = s->Mode;
+        static const char *states[] = { "stopped", "started", "initialized" };
+        out("\n  NIC %u  %s\n", u, handle_dp(hn));
+        ROW("  State", "%s   media present %s%s\n", m->State < 3 ? states[m->State] : "?", m->MediaPresentSupported ? yn(m->MediaPresent) : "unknown",
+            m->MediaPresentSupported ? "" : " (not detectable)");
+        ROW("  MAC current / perm", "%s / %s\n", mac_str(m->CurrentAddress.Addr, m->HwAddressSize), mac_str(m->PermanentAddress.Addr, m->HwAddressSize));
+        ROW("  Link layer", "iftype %u, hdr %u B, max packet %u B, MAC changeable %s, multi-TX %s\n", (unsigned)m->IfType, (unsigned)m->MediaHeaderSize,
+            (unsigned)m->MaxPacketSize, yn(m->MacAddressChangeable), yn(m->MultipleTxSupported));
+        ROW("  Rx filters supported", "0x%x (unicast=%d multicast=%d broadcast=%d promisc=%d), mcast slots %u\n", (unsigned)m->ReceiveFilterMask,
+            (int)(m->ReceiveFilterMask & 1), (int)((m->ReceiveFilterMask >> 1) & 1), (int)((m->ReceiveFilterMask >> 2) & 1),
+            (int)((m->ReceiveFilterMask >> 3) & 1), (unsigned)m->MaxMCastFilterCount);
+        ROW("  SNP revision", "0x%llx   NV RAM %u B\n", (ull)s->Revision, (unsigned)m->NvRamSize);
+        if (c) ip4cfg_dump(c);
+        else out("      no IP4Config2 on this NIC (IPv4 stack not started or not supported)\n");
+    }
+    xfree(h);
+}
+
+static const char *pci_vendor(u16 v)
+{
+    switch (v)
+    {
+        case 0x8086: return "Intel";          case 0x1022: return "AMD";             case 0x1002: return "AMD/ATI";
+        case 0x10de: return "NVIDIA";         case 0x1af4: return "Red Hat (virtio)";case 0x1b36: return "Red Hat (QEMU)";
+        case 0x1234: return "QEMU/Bochs VGA"; case 0x15ad: return "VMware";         case 0x80ee: return "VirtualBox";
+        case 0x10ec: return "Realtek";        case 0x14e4: return "Broadcom";        case 0x168c: return "Qualcomm Atheros";
+        case 0x17cb: return "Qualcomm";       case 0x144d: return "Samsung";         case 0x15b7: return "SanDisk/WD";
+        case 0x1987: return "Phison";         case 0x1c5c: return "SK hynix";        case 0x126f: return "Silicon Motion";
+        case 0x1179: return "Toshiba/Kioxia"; case 0x1344: return "Micron";          case 0x1b4b: return "Marvell";
+        case 0x1b21: return "ASMedia";        case 0x1912: return "Renesas";         case 0x1106: return "VIA";
+        case 0x1414: return "Microsoft";      case 0x106b: return "Apple";           case 0x1ae0: return "Google";
+        case 0x1d0f: return "Amazon";         case 0x14c3: return "MediaTek";        case 0x1a03: return "ASPEED";
+        case 0x102b: return "Matrox";         case 0x15b3: return "Mellanox";        case 0x1000: return "LSI/Broadcom";
+        case 0x10b5: return "PLX/Broadcom";   case 0x1ab8: return "Parallels";       case 0x1969: return "Qualcomm Atheros";
+        default: return "";
+    }
+}
+
+static const char *pci_class(u8 base, u8 sub, u8 pi)
+{
+    unsigned k = ((unsigned)base << 8) | sub;
+    switch (k)
+    {
+        case 0x0100: return "SCSI controller";  case 0x0101: return "IDE controller";   case 0x0106: return pi == 1 ? "SATA (AHCI)" : "SATA controller";
+        case 0x0107: return "SAS controller";   case 0x0108: return "NVMe controller"; case 0x0180: return "storage controller";
+        case 0x0200: return "Ethernet";         case 0x0280: return "network controller";
+        case 0x0300: return "VGA controller";   case 0x0302: return "3D controller";   case 0x0380: return "display controller";
+        case 0x0400: return "multimedia video"; case 0x0401: return "multimedia audio";case 0x0403: return "HD Audio";
+        case 0x0600: return "host bridge";      case 0x0601: return "ISA/LPC bridge";   case 0x0604: return "PCI-PCI bridge";
+        case 0x0680: return "other bridge";
+        case 0x0805: return "SD host";          case 0x0880: return "system peripheral";
+        case 0x0c03: return pi == 0x30 ? "USB xHCI" : pi == 0x20 ? "USB EHCI" : pi == 0x10 ? "USB OHCI" : pi == 0 ? "USB UHCI" : "USB controller";
+        case 0x0c05: return "SMBus";            case 0x0d11: return "Bluetooth";       case 0x0d80: return "wireless controller";
+        default: break;
+    }
+    static const char *base_names[] = { "unclassified", "storage", "network", "display", "multimedia", "memory", "bridge", "communication",
+        "system peripheral", "input", "docking", "processor", "serial bus", "wireless", "intelligent I/O", "satellite", "encryption", "signal processing" };
+    return base < ARRAY_LEN(base_names) ? base_names[base] : "other";
+}
+
+static unsigned g_npci;
+
+static void sec_pci(void)
+{
+    section("PCI DEVICES");
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_PCIIO, &n);
+    g_npci = (unsigned)n;
+    ROW("PCI I/O instances", "%u    (root bridges: %u)\n", (unsigned)n, (unsigned)proto_count(&GUID_PCIRB));
+    if (!n) { xfree(h); return; }
+    out("  %-9s %-9s %-9s %-24s %s\n", "B:D.F", "VID:DID", "class", "description", "vendor / subsystem");
+    for (UINTN i = 0; i < n; i++)
+    {
+        EFI_PCI_IO_PROTOCOL *p = proto_on(h[i], &GUID_PCIIO);
+        if (!p) continue;
+        UINTN seg = 0, bus = 0, dev = 0, fn = 0;
+        u32 cfg[16] = {0};
+        p->GetLocation(p, &seg, &bus, &dev, &fn);
+        if (p->Pci.Read(p, EfiPciIoWidthUint32, 0, 16, cfg) != EFI_SUCCESS) continue;
+        u16 vid = (u16)cfg[0], did = (u16)(cfg[0] >> 16);
+        u8 rev = (u8)cfg[2], pi = (u8)(cfg[2] >> 8), sub = (u8)(cfg[2] >> 16), base = (u8)(cfg[2] >> 24);
+        u8 hdr = (u8)(cfg[3] >> 16) & 0x7F;
+        char loc[16], cls[12], ids[12], ss[28] = "";
+        snprintf(loc, sizeof(loc), "%02x:%02x.%x", (unsigned)bus, (unsigned)dev, (unsigned)fn);
+        snprintf(ids, sizeof(ids), "%04x:%04x", vid, did);
+        snprintf(cls, sizeof(cls), "%02x%02x.%02x", base, sub, pi);
+        if (hdr == 0) snprintf(ss, sizeof(ss), "  subsys %04x:%04x", (unsigned)(cfg[11] & 0xFFFF), (unsigned)(cfg[11] >> 16));
+        out("  %-9s %-9s %-9s %-24s %s%s  rev %02x\n", loc, ids, cls, pci_class(base, sub, pi), pci_vendor(vid), ss, rev);
+    }
+    xfree(h);
+}
+
+#pragma pack(push, 1)
+typedef struct {
+    UINT8 Length, DescriptorType;
+    UINT16 BcdUSB;
+    UINT8 DeviceClass, DeviceSubClass, DeviceProtocol, MaxPacketSize0;
+    UINT16 IdVendor, IdProduct, BcdDevice;
+    UINT8 StrManufacturer, StrProduct, StrSerialNumber, NumConfigurations;
+} UsbDevDesc;
+typedef struct {
+    UINT8 Length, DescriptorType, InterfaceNumber, AlternateSetting, NumEndpoints;
+    UINT8 InterfaceClass, InterfaceSubClass, InterfaceProtocol, Interface;
+} UsbIfDesc;
+#pragma pack(pop)
+
+typedef struct UsbIo UsbIo;
+struct UsbIo {
+    void *UsbControlTransfer, *UsbBulkTransfer, *UsbAsyncInterruptTransfer, *UsbSyncInterruptTransfer;
+    void *UsbIsochronousTransfer, *UsbAsyncIsochronousTransfer;
+    EFI_STATUS (EFIAPI *UsbGetDeviceDescriptor)(UsbIo *This, UsbDevDesc *Desc);
+    void *UsbGetConfigDescriptor;
+    EFI_STATUS (EFIAPI *UsbGetInterfaceDescriptor)(UsbIo *This, UsbIfDesc *Desc);
+    void *UsbGetEndpointDescriptor;
+    EFI_STATUS (EFIAPI *UsbGetStringDescriptor)(UsbIo *This, UINT16 LangID, UINT8 StringID, CHAR16 **String);
+    EFI_STATUS (EFIAPI *UsbGetSupportedLanguages)(UsbIo *This, UINT16 **LangIDTable, UINT16 *TableSize);
+    void *UsbPortReset;
+};
+
+static unsigned g_nusb;
+
+static void sec_usb(void)
+{
+    section("USB");
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_USBIO, &n);
+    g_nusb = (unsigned)n;
+    ROW("USB I/O interfaces", "%u    (USB2 host controller protocols: %u)\n", (unsigned)n, (unsigned)proto_count(&GUID_USB2HC));
+    for (UINTN i = 0; i < n; i++)
+    {
+        UsbIo *u = proto_on(h[i], &GUID_USBIO);
+        if (!u) continue;
+        UsbDevDesc d;
+        UsbIfDesc f;
+        memset(&d, 0, sizeof(d));
+        memset(&f, 0, sizeof(f));
+        if (u->UsbGetDeviceDescriptor(u, &d) != EFI_SUCCESS) { out("  [%u] descriptor read failed\n", (unsigned)i); continue; }
+        bool hasif = u->UsbGetInterfaceDescriptor(u, &f) == EFI_SUCCESS;
+
+        char man[64] = "", prod[64] = "";
+        UINT16 *langs = nullptr, lsz = 0;
+        if (u->UsbGetSupportedLanguages(u, &langs, &lsz) == EFI_SUCCESS && langs && lsz >= 2)
+        {
+            CHAR16 *s = nullptr;
+            if (d.StrManufacturer && u->UsbGetStringDescriptor(u, langs[0], d.StrManufacturer, &s) == EFI_SUCCESS && s) { snprintf(man, sizeof(man), "%s", w2a(s)); BS->FreePool(s); }
+            s = nullptr;
+            if (d.StrProduct && u->UsbGetStringDescriptor(u, langs[0], d.StrProduct, &s) == EFI_SUCCESS && s) { snprintf(prod, sizeof(prod), "%s", w2a(s)); BS->FreePool(s); }
+        }
+        out("  [%u] %04x:%04x  USB %x.%02x  dev-class %02x/%02x/%02x", (unsigned)i, (unsigned)d.IdVendor, (unsigned)d.IdProduct, (unsigned)(d.BcdUSB >> 8),
+            (unsigned)(d.BcdUSB & 0xFF), d.DeviceClass, d.DeviceSubClass, d.DeviceProtocol);
+        if (hasif)
+        {
+            const char *k = f.InterfaceClass == 3 ? (f.InterfaceProtocol == 1 ? "HID keyboard" : f.InterfaceProtocol == 2 ? "HID mouse" : "HID") :
+                            f.InterfaceClass == 8 ? "mass storage" : f.InterfaceClass == 9 ? "hub" : f.InterfaceClass == 0xE0 ? "wireless" :
+                            f.InterfaceClass == 2 ? "CDC" : f.InterfaceClass == 1 ? "audio" : f.InterfaceClass == 0xE ? "video" : "";
+            out("  if %u: class %02x/%02x/%02x %s", f.InterfaceNumber, f.InterfaceClass, f.InterfaceSubClass, f.InterfaceProtocol, k);
+        }
+        out("\n        %s %s\n", man, prod);
+    }
+    xfree(h);
+}
+
+typedef struct { UINT32 Package, Core, Thread; } CpuLoc;
+typedef struct { UINT64 ProcessorId; UINT32 StatusFlag; CpuLoc Location; } MpProcInfo;
+typedef struct MpServices MpServices;
+struct MpServices {
+    EFI_STATUS (EFIAPI *GetNumberOfProcessors)(MpServices *This, UINTN *Total, UINTN *Enabled);
+    EFI_STATUS (EFIAPI *GetProcessorInfo)(MpServices *This, UINTN Number, MpProcInfo *Info);
+    void *StartupAllAPs, *StartupThisAP, *SwitchBSP, *EnableDisableAP;
+    EFI_STATUS (EFIAPI *WhoAmI)(MpServices *This, UINTN *Number);
+};
+
+static UINTN g_mp_total, g_mp_enabled;
+
+static void sec_mp(void)
+{
+    section("PROCESSORS (MP SERVICES)");
+    MpServices *mp = proto_any(&GUID_MP);
+    if (!mp) { out("  EFI_MP_SERVICES_PROTOCOL not present\n"); return; }
+    if (mp->GetNumberOfProcessors(mp, &g_mp_total, &g_mp_enabled) != EFI_SUCCESS) { out("  GetNumberOfProcessors failed\n"); return; }
+    UINTN me = 0;
+    if (mp->WhoAmI) mp->WhoAmI(mp, &me);
+    ROW("Logical processors", "%u total, %u enabled   (running on #%u)\n", (unsigned)g_mp_total, (unsigned)g_mp_enabled, (unsigned)me);
+    for (UINTN i = 0; i < g_mp_total && i < 128; i++)
+    {
+        MpProcInfo pi;
+        memset(&pi, 0, sizeof(pi));
+        if (mp->GetProcessorInfo(mp, i, &pi) != EFI_SUCCESS) continue;
+        out("  #%-3u APIC id %-5llu pkg %u core %u thread %u  %s%s%s\n", (unsigned)i, (ull)pi.ProcessorId, (unsigned)pi.Location.Package,
+            (unsigned)pi.Location.Core, (unsigned)pi.Location.Thread, (pi.StatusFlag & 1) ? "BSP " : "AP  ", (pi.StatusFlag & 2) ? "enabled" : "disabled",
+            (pi.StatusFlag & 4) ? "" : "  health-fail");
+    }
+}
+
+static void app_census(void)
+{
+    section("APPENDIX: EVERY PROTOCOL INSTALLED IN THE HANDLE DATABASE");
+    ROW("Handles", "%u\n", (unsigned)g_census_handles);
+    ROW("Distinct protocol GUIDs", "%u\n", (unsigned)g_census_n);
+    out("\n  Recognised\n");
+    for (UINTN i = 0; i < g_census_n; i++)
+    {
+        const char *nm = guid_name(&g_census[i].g);
+        if (nm) out("    %-30s %5u instance(s)\n", nm, (unsigned)g_census[i].n);
+    }
+    out("\n  Not recognised by this tool (raw GUIDs)\n");
+    unsigned unk = 0;
+    for (UINTN i = 0; i < g_census_n; i++)
+        if (!guid_name(&g_census[i].g)) { out("    %s %5u\n", gstr(&g_census[i].g), (unsigned)g_census[i].n); unk++; }
+    if (!unk) out("    (none)\n");
+}
+
+static void feat(const char *name, bool v, const char *note)
+{
+    out("  [%s] %-34s %s\n", v ? "x" : " ", name, note ? note : "");
+}
+
+static void sec_summary(void)
+{
+    section("SUMMARY: WHAT IS SUPPORTED");
+
+    bool vm = g_cpu_hypervisor || g_smbios_vm;
+    ROW("Machine", "%s %s%s\n", g_sys_manu[0] ? g_sys_manu : "(unknown maker)", g_sys_prod, vm ? "   [virtual machine]" : "   [physical hardware likely]");
+    ROW("Firmware", "%s, UEFI %s\n", w2a(ST->FirmwareVendor), revstr(ST->Hdr.Revision));
+    ROW("Logical CPUs", "MP services %u, ACPI MADT %u (%u enabled), SMBIOS threads %u\n", (unsigned)g_mp_total, g_acpi_cpus, g_acpi_cpus_enabled, g_smbios_cpus_threads);
+    ROW("Memory", "map %s, SMBIOS DIMMs %s, free now %s\n", fsz(g_ram_bytes), g_smbios_ram_mb ? fsz(g_smbios_ram_mb * 1024 * 1024) : "n/a", fsz(g_conv_bytes));
+
+    out("\n  Specification level\n");
+    feat("UEFI 2.0 or newer", ST->Hdr.Revision >= EFI_2_00_SYSTEM_TABLE_REVISION, revstr(ST->Hdr.Revision));
+    feat("UEFI 2.3.1 or newer", ST->Hdr.Revision >= EFI_2_31_SYSTEM_TABLE_REVISION, nullptr);
+    feat("UEFI 2.5 or newer", ST->Hdr.Revision >= EFI_2_50_SYSTEM_TABLE_REVISION, nullptr);
+    feat("UEFI 2.8 or newer", ST->Hdr.Revision >= EFI_2_80_SYSTEM_TABLE_REVISION, nullptr);
+
+    out("\n  Platform\n");
+    feat("ACPI tables", g_have_acpi, g_acpi_hwreduced ? "hardware-reduced" : nullptr);
+    feat("SMBIOS tables", g_have_smbios, nullptr);
+    feat("MP Services protocol", proto_count(&GUID_MP) > 0, nullptr);
+    feat("Timestamp protocol", proto_count(&GUID_TIMESTAMP) > 0, nullptr);
+    feat("RNG protocol", proto_count(&GUID_RNG) > 0, nullptr);
+    feat("TPM", g_tpm_present, nullptr);
+    feat("Secure Boot enabled", g_secureboot > 0, g_secureboot < 0 ? "variable absent" : nullptr);
+    feat("Runtime Properties table", find_cfg(&GUID_RTPROP) != nullptr, nullptr);
+    feat("Memory Attributes table", find_cfg(&GUID_MEMATTR) != nullptr, nullptr);
+    feat("Conformance Profiles table", find_cfg(&GUID_CONFPROF) != nullptr, nullptr);
+    feat("ESRT (updatable firmware)", find_cfg(&GUID_ESRT) != nullptr, nullptr);
+    feat("HII database", proto_count(&GUID_HIIDB) > 0, nullptr);
+    feat("UEFI Shell present", proto_count(&GUID_SHELL) > 0, nullptr);
+    feat("EBC interpreter", proto_count(&GUID_EBC) > 0, nullptr);
+    feat("Firmware Management (FMP)", proto_count(&GUID_FMP) > 0, nullptr);
+    feat("Device Path To Text", g_dptt != nullptr, nullptr);
+
+    out("\n  Runtime services\n");
+    feat("GetTime / RTC", g_rt_time_ok, nullptr);
+    feat("Variable storage", g_rt_vars_ok, nullptr);
+    feat("QueryVariableInfo", g_rt_qvi_ok, nullptr);
+    feat("Capsule query", g_rt_capsule_ok, nullptr);
+
+    out("\n  Devices\n");
+    feat("Text input Ex", proto_count(&GUID_TXTINEX) > 0, nullptr);
+    feat("Graphics Output (GOP)", g_gop_count > 0, nullptr);
+    feat("GOP linear framebuffer, 32-bit", g_gop_direct, g_gop_count && !g_gop_direct ? "Blt-only or bitmask format" : nullptr);
+    feat("Pointer device", proto_count(&GUID_PTR) + proto_count(&GUID_ABSPTR) > 0, nullptr);
+    feat("Serial port", proto_count(&GUID_SERIAL) > 0, nullptr);
+    feat("Block I/O", proto_count(&GUID_BLKIO) > 0, nullptr);
+    feat("File system volume", g_nvolumes > 0, nullptr);
+    feat("NVMe pass-thru", proto_count(&GUID_NVME) > 0, nullptr);
+    feat("ATA/AHCI pass-thru", proto_count(&GUID_ATAPT) > 0, nullptr);
+    feat("SCSI pass-thru", proto_count(&GUID_SCSIPT) > 0, nullptr);
+    feat("SD/MMC pass-thru", proto_count(&GUID_SDMMC) > 0, nullptr);
+    feat("PCI I/O", g_npci > 0, nullptr);
+    feat("USB I/O", g_nusb > 0, nullptr);
+
+    out("\n  Networking\n");
+    feat("Simple Network (NIC)", g_nics > 0, nullptr);
+    feat("IPv4", proto_count(&GUID_IP4) > 0, nullptr);
+    feat("IPv4 Config2", proto_count(&GUID_IP4CFG2) > 0, nullptr);
+    feat("TCPv4", proto_count(&GUID_TCP4SB) > 0, nullptr);
+    feat("UDPv4", proto_count(&GUID_UDP4SB) > 0, nullptr);
+    feat("DHCPv4", proto_count(&GUID_DHCP4) > 0, nullptr);
+    feat("IPv6 / TCPv6", proto_count(&GUID_IP6) > 0 && proto_count(&GUID_TCP6) > 0, nullptr);
+    feat("HTTP", proto_count(&GUID_HTTPSB) > 0, nullptr);
+    feat("TLS", proto_count(&GUID_TLSSB) > 0, nullptr);
+    feat("PXE", proto_count(&GUID_PXE) > 0, nullptr);
+
+    section("CRT Support");
+    bool spec2 = ST->Hdr.Revision >= EFI_2_00_SYSTEM_TABLE_REVISION;
+    bool core = spec2 && ST->ConOut && ST->ConIn && g_rt_time_ok && g_nvolumes > 0;
+    ROW("Core runtime", "%s   (console, files, clock)\n", core ? "READY" : "NOT READY");
+    if (!spec2)           out("      firmware reports a pre-2.0 specification revision\n");
+    if (!g_rt_time_ok)    out("      GetTime failed: clock functions will not work\n");
+    if (g_nvolumes == 0)  out("      no Simple File System volume found\n");
+
+    ROW("Graphical", "%s\n", g_gop_direct ? "READY" : g_gop_count ? "PARTIAL (GOP present but no 32-bit linear framebuffer)" : "UNAVAILABLE (no GOP)");
+
+    bool tcp = proto_count(&GUID_TCP4SB) > 0 && proto_count(&GUID_UDP4SB) > 0;
+    const char *netverdict = !g_nics ? "UNAVAILABLE (no network interface)" : !tcp ? "UNAVAILABLE (NIC present, no TCP4/UDP4 service bindings)" :
+                             proto_count(&GUID_IP4CFG2) ? "READY" : "PARTIAL";
+    ROW("Networking (NET=1)", "%s\n", netverdict);
+    if (g_nics && tcp && !proto_count(&GUID_IP4CFG2)) out("      no IP4Config2: interface listing and automatic DHCP kick will not work\n");
+    if (g_nics && tcp && !proto_count(&GUID_RNG))     out("      note: no RNG protocol, but the IP stack did start, so it is not required here\n");
+}
+
+static void save_report(void)
+{
+    if (!g_log || !g_log_len) return;
+    void *f = __uefi_fopen("SYSINFO.TXT", "w");
+    if (!f) { out("\n(could not create \\SYSINFO.TXT: volume read-only or not available)\n"); return; }
+    size_t total = g_log_len, done = 0;
+    bool ok = true;
+    while (done < total)
+    {
+        size_t chunk = total - done > 32768 ? 32768 : total - done;
+        i64 w = __uefi_fwrite(f, g_log + done, chunk);
+        if (w <= 0) { ok = false; break; }
+        done += (size_t)w;
+    }
+    __uefi_fclose(f);
+    if (ok) out("\nReport saved to \\SYSINFO.TXT (%u bytes).\n", (unsigned)total);
+    else    out("\n(writing \\SYSINFO.TXT failed after %u bytes)\n", (unsigned)done);
+}
+
+static void connect_network(void)
+{
+    UINTN n;
+    EFI_HANDLE *h = handles_of(&GUID_SNP, &n);
+    for (UINTN i = 0; i < n; i++) BS->ConnectController(h[i], nullptr, nullptr, TRUE);
+    xfree(h);
+}
+
+static void parse_options(void)
+{
+    EFI_LOADED_IMAGE_PROTOCOL *li = proto_on(__uefi_image, &GUID_LI);
+    if (!li || !li->LoadOptions || li->LoadOptionsSize < 2) return;
+    const CHAR16 *o = li->LoadOptions;
+    UINTN n = li->LoadOptionsSize / 2;
+    for (UINTN i = 0; i + 1 < n && o[i]; i++)
+        if (o[i] == '-' && (o[i + 1] == 'n' || o[i + 1] == 'N')) g_pause = false;
+}
+
+int program(parr_t csArgs)
+{
+    (void)csArgs;
+    ST = __uefi_st;
+    BS = ST->BootServices;
+    RT = ST->RuntimeServices;
+
+    g_dptt = proto_any(&GUID_DPTT);
+    con_size();
+    parse_options();
+
+    connect_network();
+    census_build();
+
+    sec_firmware();
+    sec_smbios();
+    sec_cpu();
+    sec_mp();
+    sec_memory();
+    sec_acpi();
+    sec_cfgtables();
+    sec_image();
+    sec_console();
+    sec_graphics();
+    sec_storage();
+    sec_network();
+    sec_pci();
+    sec_usb();
+    sec_runtime();
+    sec_security();
+    sec_timing();
+    sec_summary();
+    app_census();
+    app_variables();
+    app_memmap_full();
+
+    save_report();
+    return 0;
+}
