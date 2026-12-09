@@ -30,6 +30,9 @@ XXC_NO_SSP XXC_NORETURN EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_
 
 XXC_NORETURN static EFI_STATUS efi_main_impl()
 {
+#ifdef _DEBUG
+    __uefi_null_guard_enable();
+#endif
     __uefi_st->BootServices->SetWatchdogTimer(0, 0, 0, 0);
 
     sio_init(0, 0);
