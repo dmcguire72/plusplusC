@@ -6,7 +6,8 @@ set -e
 EFI=${1:-out/BOOTX64.EFI}
 IMG=${2:-out/disk.iso}
 SIZE=${SIZE_MB:-64}
-WORK=out/iso-root
+BOOT_NAME=${BOOT_NAME:-BOOTX64.EFI}
+WORK="$(dirname "$IMG")/iso-root"
 ESP="$WORK/boot/efiboot.img"
 
 if [ ! -f "$EFI" ]; then
@@ -23,7 +24,7 @@ mformat -i "$ESP" -F -v EFI ::
 mmd -i "$ESP" ::/EFI
 mmd -i "$ESP" ::/EFI/BOOT
 
-mcopy -i "$ESP" "$EFI" ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i "$ESP" "$EFI" ::/EFI/BOOT/"$BOOT_NAME"
 
 fat_mkdirs() {
     path=$1

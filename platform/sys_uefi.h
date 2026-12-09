@@ -7,6 +7,7 @@
 
 #include <def.h>
 #include "uefi/uefi.h"
+#include "uefi/arch.h"
 
 extern EFI_SYSTEM_TABLE *__uefi_st;
 extern EFI_HANDLE        __uefi_image;
@@ -153,7 +154,8 @@ typedef enum {
     NG_STATUS_PAGE_TABLE_POOL_EXHAUSTED,
     NG_STATUS_UNSUPPORTED_LARGE_PAGE,
     NG_STATUS_NOT_INSTALLED,
-    NG_STATUS_PAGE_TABLES_CHANGED
+    NG_STATUS_PAGE_TABLES_CHANGED,
+    NG_STATUS_UNSUPPORTED_ARCH
 } NG_STATUS;
 
 NG_STATUS __uefi_null_guard_enable(void);

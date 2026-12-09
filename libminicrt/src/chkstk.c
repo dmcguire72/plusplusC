@@ -86,7 +86,7 @@ __asm__(
     "    ret\n"
 );
 
-#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(_WIN32) || defined(XXC_PE_TARGET))
+#elif (defined(__aarch64__) || defined(_M_ARM64)) && (defined(__UEFI__) || defined(_WIN32) || defined(XXC_PE_TARGET))
 
 __asm__(
     ".text\n"

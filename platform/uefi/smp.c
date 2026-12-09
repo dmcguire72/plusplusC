@@ -31,100 +31,6 @@ static inline void sl_unlock(smp_lock_t *l)
     atomic_u32_store_explicit(&l->v, 0, ATOMIC_RELEASE);
 }
 
-static inline void cpuid_count(u32 leaf, u32 sub, u32 *a, u32 *b, u32 *c, u32 *d)
-{
-    __asm__ volatile("cpuid" : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d) : "a"(leaf), "c"(sub));
-}
-
-static u32 apic_id_now(void)
-{
-    u32 a, b, c, d;
-    cpuid_count(0, 0, &a, &b, &c, &d);
-    if (a >= 0x0B)
-    {
-        cpuid_count(0x0B, 0, &a, &b, &c, &d);
-        if (b & 0xFFFF) return d;
-    }
-    cpuid_count(1, 0, &a, &b, &c, &d);
-    return b >> 24;
-}
-
-static inline u64 save_flags_cli(void)
-{
-    u64 f;
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(f) :: "memory");
-    return f;
-}
-
-static inline void restore_flags(u64 f)
-{
-    if (f & (1u << 9)) __asm__ volatile("sti" ::: "memory");
-}
-
-void *__uefi_call_on_stack(void *(*fn)(void *), void *arg, void *stack_top, void **save);
-void  __uefi_stack_unwind(void *save, void *value);
-
-__asm__(
-    ".text\n"
-    ".globl __uefi_call_on_stack\n"
-    ".def __uefi_call_on_stack; .scl 2; .type 32; .endef\n"
-    ".globl __uefi_stack_unwind\n"
-    ".def __uefi_stack_unwind; .scl 2; .type 32; .endef\n"
-    "__uefi_call_on_stack:\n"
-    "    pushq %rbp\n"
-    "    pushq %rbx\n"
-    "    pushq %rsi\n"
-    "    pushq %rdi\n"
-    "    pushq %r12\n"
-    "    pushq %r13\n"
-    "    pushq %r14\n"
-    "    pushq %r15\n"
-    "    subq  $160, %rsp\n"
-    "    movups %xmm6,    0(%rsp)\n"
-    "    movups %xmm7,   16(%rsp)\n"
-    "    movups %xmm8,   32(%rsp)\n"
-    "    movups %xmm9,   48(%rsp)\n"
-    "    movups %xmm10,  64(%rsp)\n"
-    "    movups %xmm11,  80(%rsp)\n"
-    "    movups %xmm12,  96(%rsp)\n"
-    "    movups %xmm13, 112(%rsp)\n"
-    "    movups %xmm14, 128(%rsp)\n"
-    "    movups %xmm15, 144(%rsp)\n"
-    "    movq  %rsp, (%r9)\n"
-    "    movq  %r9, %r15\n"
-    "    movq  %r8, %rsp\n"
-    "    subq  $32, %rsp\n"
-    "    movq  %rcx, %rax\n"
-    "    movq  %rdx, %rcx\n"
-    "    callq *%rax\n"
-    "    movq  (%r15), %rsp\n"
-    "    jmp   1f\n"
-    "__uefi_stack_unwind:\n"
-    "    movq  %rcx, %rsp\n"
-    "    movq  %rdx, %rax\n"
-    "1:\n"
-    "    movups   0(%rsp), %xmm6\n"
-    "    movups  16(%rsp), %xmm7\n"
-    "    movups  32(%rsp), %xmm8\n"
-    "    movups  48(%rsp), %xmm9\n"
-    "    movups  64(%rsp), %xmm10\n"
-    "    movups  80(%rsp), %xmm11\n"
-    "    movups  96(%rsp), %xmm12\n"
-    "    movups 112(%rsp), %xmm13\n"
-    "    movups 128(%rsp), %xmm14\n"
-    "    movups 144(%rsp), %xmm15\n"
-    "    addq  $160, %rsp\n"
-    "    popq  %r15\n"
-    "    popq  %r14\n"
-    "    popq  %r13\n"
-    "    popq  %r12\n"
-    "    popq  %rdi\n"
-    "    popq  %rsi\n"
-    "    popq  %rbx\n"
-    "    popq  %rbp\n"
-    "    retq\n"
-);
-
 enum { CPU_NONE = 0, CPU_STARTING, CPU_IDLE, CPU_BUSY, CPU_DONE };
 enum { SMP_OFF = 0, SMP_STARTING, SMP_READY, SMP_STOPPING, SMP_DEAD };
 
@@ -145,7 +51,7 @@ static struct {
     u32                         total;
     u32                         enabled;
     u32                         bsp;
-    u32                         bsp_apic;
+    u64                         bsp_hwid;
     long                        status;
     xxc_cpu_t                  *cpus;
     size_t                      cpus_pages;
@@ -237,7 +143,7 @@ static void ap_write(const char *s, size_t n, unsigned int stream)
     {
         u32 chunk = n > CON_REC_MAX ? CON_REC_MAX : (u32)n;
         u32 need  = chunk + 3;
-        u64 limit = hz ? __builtin_ia32_rdtsc() + hz / 20 : 0;
+        u64 limit = hz ? __uefi_arch_counter() + hz / 20 : 0;
         u32 spins = 0;
 
         for (;;)
@@ -252,7 +158,7 @@ static void ap_write(const char *s, size_t n, unsigned int stream)
                 sl_unlock(&g_con.lock);
                 break;
             }
-            bool expired = hz ? (__builtin_ia32_rdtsc() > limit) : (++spins > 2000000u);
+            bool expired = hz ? (__uefi_arch_counter() > limit) : (++spins > 2000000u);
             if (expired) g_con.dropped += chunk;
             sl_unlock(&g_con.lock);
             if (expired) break;
@@ -319,12 +225,6 @@ static struct xxc_thread *q_pop(void)
     return t;
 }
 
-static inline void flush_tlb(void)
-{
-    u64 cr3;
-    __asm__ volatile("movq %%cr3, %0; movq %0, %%cr3" : "=r"(cr3) :: "memory");
-}
-
 static void run_thread(xxc_cpu_t *c, struct xxc_thread *t)
 {
     t->cpu = c->index;
@@ -334,7 +234,7 @@ static void run_thread(xxc_cpu_t *c, struct xxc_thread *t)
     c->stack_hi  = (uintptr_t)t->stack_hi;
     atomic_u32_store_explicit(&c->state, CPU_BUSY, ATOMIC_RELEASE);
 
-    flush_tlb();
+    __uefi_arch_flush_tlb();
 
     __uefi_call_on_stack(__uefi_thread_body, t, t->stack_hi, &c->unwind_sp);
 
@@ -347,7 +247,7 @@ static void run_thread(xxc_cpu_t *c, struct xxc_thread *t)
 
 static void ap_main(xxc_cpu_t *c)
 {
-    u64 flags = save_flags_cli();
+    u64 flags = __uefi_arch_irq_save();
 
     atomic_u32_store_explicit(&c->state, CPU_IDLE, ATOMIC_RELEASE);
     for (;;)
@@ -359,7 +259,7 @@ static void ap_main(xxc_cpu_t *c)
     }
     atomic_u32_store_explicit(&c->state, CPU_DONE, ATOMIC_RELEASE);
 
-    restore_flags(flags);
+    __uefi_arch_irq_restore(flags);
 }
 
 static void EFIAPI ap_entry(void *arg)
@@ -391,7 +291,7 @@ bool __uefi_smp_on_ap(void)
 {
     u32 s = atomic_u32_load_explicit(&g_smp.state, ATOMIC_ACQUIRE);
     if (s != SMP_READY && s != SMP_STOPPING && s != SMP_STARTING) return false;
-    return apic_id_now() != g_smp.bsp_apic;
+    return __uefi_arch_cpu_id() != g_smp.bsp_hwid;
 }
 
 u32 __uefi_smp_cpu_index(void)
@@ -444,7 +344,7 @@ static bool discover(void)
     g_smp.total    = (u32)total;
     g_smp.enabled  = (u32)enabled;
     g_smp.bsp      = (u32)me;
-    g_smp.bsp_apic = apic_id_now();
+    g_smp.bsp_hwid = __uefi_arch_cpu_id();
     return true;
 }
 
@@ -503,8 +403,12 @@ bool __uefi_smp_start(void)
     if (s == SMP_STARTING || s == SMP_STOPPING || s == SMP_DEAD) return false;
     if (__uefi_smp_on_ap()) return false;
 
+    if (!discover())
+    {
+        if (g_smp.status == (long)EFI_SUCCESS) g_smp.status = (long)EFI_NOT_FOUND;
+        return false;
+    }
     g_smp.status = (long)EFI_SUCCESS;
-    if (!discover()) return false;
     if (g_smp.enabled < 2) { g_smp.status = (long)EFI_NOT_FOUND; return false; }
 
     atomic_u32_store(&g_smp.state, SMP_STARTING);

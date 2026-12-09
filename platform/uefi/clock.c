@@ -7,12 +7,7 @@
 static u64 g_tsc_hz;
 static u64 g_tsc_base;
 
-static inline u64 rdtsc(void)
-{
-    u32 lo, hi;
-    __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
-    return ((u64)hi << 32) | lo;
-}
+#define rdtsc() __uefi_arch_counter()
 
 void __uefi_stall_us(u64 us)
 {
@@ -34,7 +29,13 @@ void __uefi_clock_init(void)
         u64 dt = rdtsc() - t0;
         if (best == 0 || dt < best) best = dt;
     }
-    g_tsc_hz   = best * 50;
+    u64 hz = best * 50;
+
+    u64 f = __uefi_arch_counter_freq();
+    if (f != 0 && (hz == 0 || (hz >= f - f / 4 && hz <= f + f / 4)))
+        hz = f;
+
+    g_tsc_hz   = hz;
     g_tsc_base = rdtsc();
 }
 

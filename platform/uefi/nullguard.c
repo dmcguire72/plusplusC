@@ -5,6 +5,8 @@
 #include "../sys_uefi.h"
 #include <def.h>
 
+#if defined(__x86_64__)
+
 #define NG_PAGE_SIZE       0x1000ULL
 #define NG_PAGE_MASK       (NG_PAGE_SIZE - 1ULL)
 #define NG_PT_ENTRIES      512ULL
@@ -481,3 +483,20 @@ bool __uefi_null_guard_is_installed(void)
 {
     return gNgInstalled;
 }
+
+#else /* !__x86_64__ */
+
+NG_STATUS __uefi_null_guard_enable(void)           { return NG_STATUS_UNSUPPORTED_ARCH; }
+NG_STATUS __uefi_null_guard_disable(void)          { return NG_STATUS_UNSUPPORTED_ARCH; }
+NG_STATUS __uefi_null_guard_on_end_of_dxe(void)    { return NG_STATUS_UNSUPPORTED_ARCH; }
+
+bool __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode)
+{
+    (void)cr2;
+    (void)pageFaultErrorCode;
+    return false;
+}
+
+bool __uefi_null_guard_is_installed(void)          { return false; }
+
+#endif /* __x86_64__ */

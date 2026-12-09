@@ -86,7 +86,9 @@ static XXC_NO_SSP uint64_t xxc_random64(void)
 
 static XXC_NO_SSP uint64_t xxc_rdtsc(void)
 {
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(__x86_64__) || defined(__aarch64__)
+    return __uefi_arch_counter();
+#elif defined(__i386__)
     uint32_t lo, hi;
     __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
     return ((uint64_t)hi << 32) | lo;

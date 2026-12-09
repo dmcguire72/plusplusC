@@ -7,13 +7,15 @@ EFI=${1:-out/BOOTX64.EFI}
 IMG=${2:-out/disk.img}
 SIZE=${SIZE_MB:-64}
 
+BOOT_NAME=${BOOT_NAME:-BOOTX64.EFI}
+
 dd if=/dev/zero of=$IMG bs=1M count=$SIZE status=none
 sgdisk -o -n 1:2048:0 -t 1:EF00 $IMG >/dev/null
 
 mformat -i $IMG@@1M -F -h 32 -t 32 -n 64 ::
 mmd -i $IMG@@1M ::/EFI ::/EFI/BOOT
 
-mcopy -i $IMG@@1M $EFI ::/EFI/BOOT/BOOTX64.EFI
+mcopy -i $IMG@@1M $EFI ::/EFI/BOOT/$BOOT_NAME
 
 if [ -n "$EXTRA" ]; then
     for item in $EXTRA; do

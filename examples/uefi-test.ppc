@@ -9,6 +9,7 @@
 #include <str.h>
 #include <mem.h>
 #include <sys_uefi.h>
+#include <thread.h>
 
 static int g_pass, g_fail;
 
@@ -137,15 +138,15 @@ static void test_files(void)
     CHECK(fopen_str("no_such_dir/x.txt", "w") == nullptr);
     CHECK(fopen_str(path, "z") == nullptr);
 
-    f = fopen_str("EFI/BOOT/BOOTX64.EFI", "r");
+    f = fopen_str("EFI/BOOT/" XXC_UEFI_BOOT_FILE, "r");
     CHECK(f != nullptr);
     if (f)
     {
         CHECK(CALL(f, seek, 0, FS_SEEK_END) > 1000);
         REMOVE(f);
     }
-    CHECK(file_starts_with_str("EFI/BOOT/BOOTX64.EFI", "MZ"));
-    CHECK(file_starts_with_str("\\EFI\\BOOT\\BOOTX64.EFI", "MZ"));
+    CHECK(file_starts_with_str("EFI/BOOT/" XXC_UEFI_BOOT_FILE, "MZ"));
+    CHECK(file_starts_with_str("\\EFI\\BOOT\\" XXC_UEFI_BOOT_FILE, "MZ"));
 
     dstr_t nm = dstr_new("tmp_touch.txt");
     FSPath *p = fs_path(nm);
@@ -186,6 +187,84 @@ static void test_other_classes(void)
     REMOVE(m);
 }
 
+#if defined(__x86_64__)
+#define SCRUB_CALLEE_SAVED() __asm__ volatile( \
+    "xor %%ebx, %%ebx\n xor %%esi, %%esi\n xor %%edi, %%edi\n" \
+    "xor %%r12d, %%r12d\n xor %%r13d, %%r13d\n xor %%r14d, %%r14d\n xor %%r15d, %%r15d\n" \
+    "xorps %%xmm6, %%xmm6\n xorps %%xmm7, %%xmm7\n xorps %%xmm8, %%xmm8\n xorps %%xmm9, %%xmm9\n" \
+    "xorps %%xmm10, %%xmm10\n xorps %%xmm11, %%xmm11\n xorps %%xmm12, %%xmm12\n xorps %%xmm13, %%xmm13\n" \
+    "xorps %%xmm14, %%xmm14\n xorps %%xmm15, %%xmm15\n" \
+    ::: "rbx", "rsi", "rdi", "r12", "r13", "r14", "r15", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", \
+        "xmm12", "xmm13", "xmm14", "xmm15", "memory")
+#elif defined(__aarch64__)
+#define SCRUB_CALLEE_SAVED() __asm__ volatile( \
+    "mov x19, xzr\n mov x20, xzr\n mov x21, xzr\n mov x22, xzr\n mov x23, xzr\n" \
+    "mov x24, xzr\n mov x25, xzr\n mov x26, xzr\n mov x27, xzr\n mov x28, xzr\n" \
+    "fmov d8, xzr\n fmov d9, xzr\n fmov d10, xzr\n fmov d11, xzr\n" \
+    "fmov d12, xzr\n fmov d13, xzr\n fmov d14, xzr\n fmov d15, xzr\n" \
+    ::: "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", \
+        "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15", "memory")
+#endif
+
+#define TEST_STACK_BYTES 16384
+static u8    g_test_stack[TEST_STACK_BYTES] __attribute__((aligned(4096)));
+static void *g_test_unwind_sp;
+
+static void *stack_fn_inc(void *arg)   { return (void *)((uintptr_t)arg + 1); }
+static void *stack_fn_where(void *arg) { (void)arg; return __builtin_frame_address(0); }
+
+static void *stack_fn_unwind(void *arg)
+{
+    SCRUB_CALLEE_SAVED();
+    __uefi_stack_unwind(g_test_unwind_sp, (void *)((uintptr_t)arg ^ 0x5a5a));
+    return nullptr;
+}
+
+static void test_stack_switch(void)
+{
+    printf("[arch: %s]\n", XXC_UEFI_ARCH_NAME);
+    u8 *top = g_test_stack + TEST_STACK_BYTES;
+
+    void *r = __uefi_call_on_stack(stack_fn_inc, (void *)41, top, &g_test_unwind_sp);
+    CHECK((uintptr_t)r == 42);
+
+    uintptr_t fp = (uintptr_t)__uefi_call_on_stack(stack_fn_where, nullptr, top, &g_test_unwind_sp);
+    CHECK(fp >= (uintptr_t)g_test_stack && fp < (uintptr_t)top);
+    printf("  worker frame %p, stack %p..%p\n", (void *)fp, (void *)g_test_stack, (void *)top);
+
+    volatile u64 seed = 0x0123456789abcdefull;
+    u64 v0 = seed + 0, v1 = seed * 3, v2 = seed ^ 0xff, v3 = seed >> 3, v4 = seed - 7;
+    u64 v5 = seed * 5, v6 = seed + 99, v7 = seed ^ 0xf0f0, v8 = seed >> 9, v9 = seed - 1234;
+    void *u = __uefi_call_on_stack(stack_fn_unwind, (void *)0x1000, top, &g_test_unwind_sp);
+    CHECK((uintptr_t)u == (0x1000 ^ 0x5a5a));
+    CHECK(v0 == seed + 0 && v1 == seed * 3 && v2 == (seed ^ 0xff) && v3 == (seed >> 3) && v4 == seed - 7);
+    CHECK(v5 == seed * 5 && v6 == seed + 99 && v7 == (seed ^ 0xf0f0) && v8 == (seed >> 9) && v9 == seed - 1234);
+
+    r = __uefi_call_on_stack(stack_fn_inc, (void *)99, top, &g_test_unwind_sp);
+    CHECK((uintptr_t)r == 100);
+}
+
+static void *thread_square(void *arg) { uintptr_t n = (uintptr_t)arg; return (void *)(n * n); }
+
+static void test_threads(void)
+{
+    printf("[threads]\n");
+    printf("  cpus: %u\n", (unsigned)thread_processor_count());
+
+    thread_t t = nullptr;
+    int rc = thread_create(&t, thread_square, (void *)12, nullptr);
+    if (rc != THREAD_SUCCESS)
+    {
+        printf("  skipped: no worker CPUs (mp status 0x%llx)\n", (ull)__uefi_smp_status());
+        CHECK(rc == THREAD_ERROR);
+        return;
+    }
+    void *ret = nullptr;
+    CHECK(thread_join(t, &ret) == THREAD_SUCCESS);
+    CHECK((uintptr_t)ret == 144);
+    printf("  worker ran on a second CPU, returned %llu\n", (ull)(uintptr_t)ret);
+}
+
 static void test_input(void)
 {
     printf("[console input]\n");
@@ -204,6 +283,8 @@ IMPLEMENT(IoTest, int, run, (void *self))
     test_clock();
     test_files();
     test_other_classes();
+    test_stack_switch();
+    test_threads();
     test_input();
 
     printf("\n%d passed, %d failed\n", g_pass, g_fail);

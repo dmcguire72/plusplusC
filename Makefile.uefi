@@ -1,8 +1,41 @@
 # ++C Runtime Library
 # Licensed under the MIT License
 
+#   make -f Makefile.uefi                    # x86_64
+#   make -f Makefile.uefi ARCH=aarch64       # aarch64
+
+ARCH ?= x86_64
+ifneq ($(filter $(ARCH),x86_64 x64 amd64 X64),)
+  override ARCH := x86_64
+else ifneq ($(filter $(ARCH),aarch64 arm64 AA64 aa64),)
+  override ARCH := aarch64
+else
+  $(error ARCH=$(ARCH) is not supported, use x86_64 or aarch64)
+endif
+
+ifeq ($(ARCH),x86_64)
+  EFI_TARGET   = x86_64-unknown-windows
+  EFI_MACHINE  = x64
+  ARCH_CFLAGS  = -mno-red-zone
+  BOOT_EFI     = BOOTX64.EFI
+  OUT         ?= out
+  QEMU_BIN    ?= qemu-system-x86_64
+  QEMU_MACHINE ?= -machine q35 -vga std
+  FW_HINT      = apt install ovmf
+else
+  EFI_TARGET   = aarch64-unknown-windows
+  EFI_MACHINE  = arm64
+  ARCH_CFLAGS  = -mno-outline-atomics
+  BOOT_EFI     = BOOTAA64.EFI
+  OUT         ?= out/aarch64
+  QEMU_BIN    ?= qemu-system-aarch64
+  QEMU_MACHINE ?= -machine virt -cpu max
+  FW_HINT      = apt install qemu-efi-aarch64
+endif
+export BOOT_NAME := $(BOOT_EFI)
+
 CC   = clang
-LINK = lld-link /subsystem:efi_application /entry:efi_main /nodefaultlib /opt:ref
+LINK = lld-link /machine:$(EFI_MACHINE) /subsystem:efi_application /entry:efi_main /nodefaultlib /opt:ref
 
 DEBUG             ?= 0
 APP               ?= uefi-demo
@@ -13,7 +46,7 @@ DEVEL             ?= 1
 
 THINLTO       ?= 0
 THINLTO_JOBS  ?= 0
-THINLTO_CACHE ?= out/thinlto-cache
+THINLTO_CACHE ?= $(OUT)/thinlto-cache
 
 KERNEL        ?= vmlinuz
 INITRD        ?= initrd.img
@@ -24,6 +57,8 @@ KBASE         ?= initrd=\\initrd.img quiet splash vt.global_cursor_default=0 fbc
 KFLAGS        ?=
 
 OVMF       ?= /usr/share/OVMF
+AAVMF      ?= /usr/share/AAVMF
+ifeq ($(ARCH),x86_64)
 OVMF_CODE  ?= $(firstword $(wildcard \
                 $(OVMF)/OVMF_CODE_4M.fd $(OVMF)/OVMF_CODE.fd \
                 /usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_CODE.fd \
@@ -32,8 +67,22 @@ OVMF_VARS  ?= $(firstword $(wildcard \
                 $(OVMF)/OVMF_VARS_4M.fd $(OVMF)/OVMF_VARS.fd \
                 /usr/share/edk2/x64/OVMF_VARS.4m.fd /usr/share/edk2/x64/OVMF_VARS.fd \
                 /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/qemu/OVMF_VARS.fd))
+else
+
+OVMF_CODE  ?= $(firstword $(wildcard \
+                $(AAVMF)/AAVMF_CODE.fd \
+                /usr/share/edk2/aarch64/QEMU_CODE.fd /usr/share/edk2/aarch64/QEMU_EFI-pflash.raw))
+OVMF_VARS  ?= $(firstword $(wildcard \
+                $(AAVMF)/AAVMF_VARS.fd \
+                /usr/share/edk2/aarch64/QEMU_VARS.fd /usr/share/edk2/aarch64/vars-template-pflash.raw))
+endif
 QEMU_FLAGS   ?=
+ifeq ($(ARCH),x86_64)
 QEMU_DEVICES ?= -device virtio-rng-pci
+else
+
+QEMU_DEVICES ?= -device virtio-rng-pci -device virtio-gpu-pci -device qemu-xhci -device usb-kbd
+endif
 QEMU_NET     ?= -device virtio-net-pci,netdev=n0 -netdev user,id=n0
 
 ifeq ($(DEBUG),1)
@@ -44,8 +93,8 @@ CONFIG_CFLAGS       = -DNDEBUG -O2
 GEMRUSH_CONF_CFLAGS = -DXXC_NO_RTTI_CHECKED_CAST
 endif
 
-CFLAGS = --target=x86_64-unknown-windows -std=gnu2x $(CONFIG_CFLAGS) \
-         -ffreestanding -fno-builtin -fstack-protector-strong -mno-red-zone \
+CFLAGS = --target=$(EFI_TARGET) -std=gnu2x $(CONFIG_CFLAGS) \
+         -ffreestanding -fno-builtin -fstack-protector-strong $(ARCH_CFLAGS) \
          -U_WIN32 -U_WIN64 -D__UEFI__ -D_CORECRT_BUILD \
          -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
          -Iexamples -Iexamples/uefi \
@@ -72,22 +121,22 @@ COMPILE_PPC = $(CC) $(CFLAGS) -x c -c $< -o $@
 CRT_SRCS  = str mem dstr iarr parr map alloc atexit format cio clock path \
             stackprot chkstk sock thread
 XXC_SRCS  = class stream FileStream FSPath MemoryStream Map argparse app
-PLAT_SRCS = crt0 console fs clock fbcache sys net smp thread nullguard
+PLAT_SRCS = crt0 console fs clock fbcache sys net smp thread nullguard stack
 
-CRT_OBJS = $(addprefix out/crt_,$(CRT_SRCS:=.o)) \
-           $(addprefix out/xxc_,$(XXC_SRCS:=.o)) \
-           $(addprefix out/uefi_,$(PLAT_SRCS:=.o))
+CRT_OBJS = $(addprefix $(OUT)/crt_,$(CRT_SRCS:=.o)) \
+           $(addprefix $(OUT)/xxc_,$(XXC_SRCS:=.o)) \
+           $(addprefix $(OUT)/uefi_,$(PLAT_SRCS:=.o))
 
-DISPLAY_OBJ = out/uefi_display.o out/display_base.o
+DISPLAY_OBJ = $(OUT)/uefi_display.o $(OUT)/display_base.o
 
-GEMRUSH_OBJS = out/gemrush.o \
-               out/gemrush_platform.o \
-               out/gemrush_platform_uefi.o \
-               out/gemrush_entity.o \
-               out/gemrush_entity_player.o \
-               out/gemrush_entity_gem.o \
-               out/gemrush_entity_goldbar.o \
-               out/gemrush_entity_fireball.o
+GEMRUSH_OBJS = $(OUT)/gemrush.o \
+               $(OUT)/gemrush_platform.o \
+               $(OUT)/gemrush_platform_uefi.o \
+               $(OUT)/gemrush_entity.o \
+               $(OUT)/gemrush_entity_player.o \
+               $(OUT)/gemrush_entity_gem.o \
+               $(OUT)/gemrush_entity_goldbar.o \
+               $(OUT)/gemrush_entity_fireball.o
 
 ifeq ($(APP),game-demo)
 APP_EXTRA_OBJS = $(GEMRUSH_OBJS)
@@ -97,100 +146,100 @@ endif
 
 ifeq ($(NET),1)
 QEMU_DEVICES += $(QEMU_NET)
-CRT_OBJS   += out/xxc_socket.o
+CRT_OBJS   += $(OUT)/xxc_socket.o
 endif
 
-out/crt_sock.o out/uefi_net.o out/crt_thread.o out/uefi_smp.o out/uefi_thread.o: CFLAGS += -ffunction-sections -fdata-sections
+$(OUT)/crt_sock.o $(OUT)/uefi_net.o $(OUT)/crt_thread.o $(OUT)/uefi_smp.o $(OUT)/uefi_thread.o: CFLAGS += -ffunction-sections -fdata-sections
 
-all: out/BOOTX64.EFI
+all: $(OUT)/$(BOOT_EFI)
 
-out:
-	@mkdir -p out
+$(OUT):
+	@mkdir -p $(OUT)
 
-out/crt_%.o: libminicrt/src/%.c | out
+$(OUT)/crt_%.o: libminicrt/src/%.c | $(OUT)
 	$(COMPILE_C)
 
-out/xxc_%.o: libxxc/src/%.ppc | out
+$(OUT)/xxc_%.o: libxxc/src/%.ppc | $(OUT)
 	$(COMPILE_PPC)
 
-out/uefi_%.o: platform/uefi/%.c | out
+$(OUT)/uefi_%.o: platform/uefi/%.c | $(OUT)
 	$(COMPILE_C)
 
-out/uefi_%.o: examples/uefi/%.ppc | out
+$(OUT)/uefi_%.o: examples/uefi/%.ppc | $(OUT)
 	$(COMPILE_PPC)
 
-out/app_%.o: examples/%.ppc | out
+$(OUT)/app_%.o: examples/%.ppc | $(OUT)
 	$(COMPILE_PPC)
 
-out/display_base.o: examples/extra/display-base.ppc | out
+$(OUT)/display_base.o: examples/extra/display-base.ppc | $(OUT)
 	$(COMPILE_PPC)
 
-out/uefi_display.o: examples/extra/uefi/display.ppc | out
+$(OUT)/uefi_display.o: examples/extra/uefi/display.ppc | $(OUT)
 	$(COMPILE_PPC)
 
-out/gemrush.o:                  examples/gemrush/engine/gemrush.ppc
-out/gemrush_platform.o:         examples/gemrush/platform/platform-base.ppc
-out/gemrush_platform_uefi.o:    examples/gemrush/platform/uefi/platform.ppc
-out/gemrush_entity.o:           examples/gemrush/engine/entities/Entity.ppc
-out/gemrush_entity_player.o:    examples/gemrush/engine/entities/Player.ppc
-out/gemrush_entity_gem.o:       examples/gemrush/engine/entities/Gem.ppc
-out/gemrush_entity_goldbar.o:   examples/gemrush/engine/entities/GoldBar.ppc
-out/gemrush_entity_fireball.o:  examples/gemrush/engine/entities/Fireball.ppc
+$(OUT)/gemrush.o:                  examples/gemrush/engine/gemrush.ppc
+$(OUT)/gemrush_platform.o:         examples/gemrush/platform/platform-base.ppc
+$(OUT)/gemrush_platform_uefi.o:    examples/gemrush/platform/uefi/platform.ppc
+$(OUT)/gemrush_entity.o:           examples/gemrush/engine/entities/Entity.ppc
+$(OUT)/gemrush_entity_player.o:    examples/gemrush/engine/entities/Player.ppc
+$(OUT)/gemrush_entity_gem.o:       examples/gemrush/engine/entities/Gem.ppc
+$(OUT)/gemrush_entity_goldbar.o:   examples/gemrush/engine/entities/GoldBar.ppc
+$(OUT)/gemrush_entity_fireball.o:  examples/gemrush/engine/entities/Fireball.ppc
 
 $(GEMRUSH_OBJS): CFLAGS += $(GEMRUSH_CFLAGS)
-$(GEMRUSH_OBJS): | out
+$(GEMRUSH_OBJS): | $(OUT)
 	$(COMPILE_PPC)
 
-out/uefi-test.EFI: out/app_uefi-test.o $(CRT_OBJS)
+$(OUT)/uefi-test.EFI: $(OUT)/app_uefi-test.o $(CRT_OBJS)
 	$(LINK) $^ /out:$@
 
-out/%.EFI: out/app_%.o $(DISPLAY_OBJ) $(CRT_OBJS)
+$(OUT)/%.EFI: $(OUT)/app_%.o $(DISPLAY_OBJ) $(CRT_OBJS)
 	$(LINK) $^ /out:$@
 
-out/BOOTX64.EFI: out/app_$(APP).o $(DISPLAY_OBJ) $(APP_EXTRA_OBJS) $(CRT_OBJS)
+$(OUT)/$(BOOT_EFI): $(OUT)/app_$(APP).o $(DISPLAY_OBJ) $(APP_EXTRA_OBJS) $(CRT_OBJS)
 	$(LINK) $^ /out:$@
 
-out/%.img: out/%.EFI scripts/mkimage.sh
+$(OUT)/%.img: $(OUT)/%.EFI scripts/mkimage.sh
 	sh scripts/mkimage.sh $< $@
 
-out/disk.img: out/BOOTX64.EFI scripts/mkimage.sh
-	sh scripts/mkimage.sh out/BOOTX64.EFI $@
+$(OUT)/disk.img: $(OUT)/$(BOOT_EFI) scripts/mkimage.sh
+	sh scripts/mkimage.sh $(OUT)/$(BOOT_EFI) $@
 
-out/test.img: out/uefi-test.EFI scripts/mkimage.sh
-	sh scripts/mkimage.sh out/uefi-test.EFI $@
+$(OUT)/test.img: $(OUT)/uefi-test.EFI scripts/mkimage.sh
+	sh scripts/mkimage.sh $(OUT)/uefi-test.EFI $@
 
-img: out/disk.img
+img: $(OUT)/disk.img
 
-out/disk.iso: out/BOOTX64.EFI scripts/mkiso.sh
-	sh scripts/mkiso.sh out/BOOTX64.EFI $@
+$(OUT)/disk.iso: $(OUT)/$(BOOT_EFI) scripts/mkiso.sh
+	sh scripts/mkiso.sh $(OUT)/$(BOOT_EFI) $@
 
-iso: out/disk.iso
+iso: $(OUT)/disk.iso
 
 QEMU_MEM   ?= 128
 QEMU_EXTRA =
-QEMU_BOOT  ?= -drive format=raw,file=out/disk.img
+QEMU_BOOT  ?= -drive format=raw,file=$(OUT)/disk.img
 
 define run_qemu
-@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "OVMF firmware not found: install it (apt install ovmf) or pass OVMF=/dir"; exit 1; }
-cp $(OVMF_VARS) out/vars.fd
-qemu-system-x86_64 -machine q35 -m $(QEMU_MEM) -vga std $(QEMU_EXTRA) \
+@test -n "$(OVMF_VARS)" -a -n "$(OVMF_CODE)" || { echo "UEFI firmware not found for ARCH=$(ARCH): install it ($(FW_HINT)) or pass OVMF_CODE=/path OVMF_VARS=/path"; exit 1; }
+cp $(OVMF_VARS) $(OUT)/vars.fd
+$(QEMU_BIN) $(QEMU_MACHINE) -m $(QEMU_MEM) $(QEMU_EXTRA) \
   -drive if=pflash,format=raw,readonly=on,file=$(OVMF_CODE) \
-  -drive if=pflash,format=raw,file=out/vars.fd \
+  -drive if=pflash,format=raw,file=$(OUT)/vars.fd \
   $(QEMU_BOOT) $(QEMU_DEVICES) $(QEMU_FLAGS)
 endef
 
-run: out/disk.img
+run: $(OUT)/disk.img
 	$(run_qemu)
 
-test: QEMU_BOOT = -drive format=raw,file=out/test.img
-test: out/test.img
+test: QEMU_BOOT = -drive format=raw,file=$(OUT)/test.img
+test: $(OUT)/test.img
 	$(run_qemu)
 
-game: QEMU_BOOT = -drive format=raw,file=out/disk.img
-game: out/disk.img
+game: QEMU_BOOT = -drive format=raw,file=$(OUT)/disk.img
+game: $(OUT)/disk.img
 	$(run_qemu)
 
-BOOT_INI          = out/boot.ini
+BOOT_INI          = $(OUT)/boot.ini
 BOOT_INI_BASE     = $(strip $(KBASE) $(if $(wildcard $(INITRD)),initrd=\$(INITRD_DST)))
 BOOT_INI_KERNEL   = kernel=$(KERNEL_DST)
 BOOT_INI_BASELINE = base=$(BOOT_INI_BASE)
@@ -202,15 +251,15 @@ LINUX_EXTRA = $(KERNEL):$(KERNEL_DST) \
 
 linux: QEMU_MEM   = 512
 linux: QEMU_EXTRA = -serial stdio
-linux: QEMU_BOOT  = -drive format=raw,file=out/disk.img
-linux: out/uefi-linux.EFI scripts/mkimage.sh
+linux: QEMU_BOOT  = -drive format=raw,file=$(OUT)/disk.img
+linux: $(OUT)/uefi-linux.EFI scripts/mkimage.sh
 	@test -f $(KERNEL) || { echo "KERNEL=$(KERNEL) not found (needs an EFI-stub kernel)"; exit 1; }
 	@mkdir -p $(dir $(BOOT_INI))
 	@$(file >$(BOOT_INI),$(BOOT_INI_KERNEL))
 	@$(file >>$(BOOT_INI),$(BOOT_INI_BASELINE))
 	@$(file >>$(BOOT_INI),$(BOOT_INI_ARGS))
 	@echo "$(BOOT_INI)"; cat $(BOOT_INI)
-	SIZE_MB=$(LINUX_SIZE_MB) EXTRA="$(LINUX_EXTRA)" sh scripts/mkimage.sh out/uefi-linux.EFI out/disk.img
+	SIZE_MB=$(LINUX_SIZE_MB) EXTRA="$(LINUX_EXTRA)" sh scripts/mkimage.sh $(OUT)/uefi-linux.EFI $(OUT)/disk.img
 	$(run_qemu)
 
 clean:

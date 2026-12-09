@@ -149,12 +149,10 @@ void thread_sleep_ms(u32 ms)
 
     u64 ticks = (hz / 1000u) * ms;
     u64 start;
-    { u32 lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); start = ((u64)hi << 32) | lo; }
+    start = __uefi_arch_counter();
     for (;;)
     {
-        u32 lo, hi;
-        __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
-        if ((((u64)hi << 32) | lo) - start >= ticks) break;
+        if (__uefi_arch_counter() - start >= ticks) break;
         service(ap);
     }
 }

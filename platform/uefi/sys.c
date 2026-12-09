@@ -50,7 +50,7 @@ void __uefi_halt(int status)
         char msg[37] = "\nprogram exited with non-zero status\n";
         __uefi_write(msg, sizeof(msg), 1);
     }
-    for (;;) __asm__ volatile("hlt");
+    for (;;) __uefi_arch_halt();
 }
 
 void __uefi_halt_msg(const char *str)
@@ -60,5 +60,5 @@ void __uefi_halt_msg(const char *str)
         p++;
     }
     __uefi_write(str, (size_t)(p - str), 1);
-    for (;;) __asm__ volatile("hlt");
+    for (;;) __uefi_arch_halt();
 }
