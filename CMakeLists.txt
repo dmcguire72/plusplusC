@@ -51,8 +51,13 @@ option(XXC_BUILD_DEMO "Build the ++C demo executable" ${PROJECT_IS_TOP_LEVEL})
 option(XXC_STATIC_PIE "Link static executables as -static-pie (self-relocating) instead of -static -no-pie" ON)
 option(XXC_TESTS_USES_SHARED "Link the tests against the shared minicrt/xxc libraries when available" OFF)
 option(XXC_DEMO_USES_SHARED "Link the demo against the shared minicrt/xxc libraries when available" OFF)
+option(XXC_DEVEL "Enable warnings for headers" ${PROJECT_IS_TOP_LEVEL})
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompileOptions.cmake")
+
+if (XXC_DEVEL)
+    add_compile_definitions(XXC_DEVEL=1)
+endif()
 
 if (XXC_LEAK_TRACE)
     add_compile_definitions(XXC_LEAK_TRACE=1)

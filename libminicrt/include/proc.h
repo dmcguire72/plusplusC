@@ -7,6 +7,12 @@
 
 #include <def.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 typedef i32 proc_pid_t;
 
 #if defined(_WIN32)

@@ -4,7 +4,14 @@
 
 #ifndef ATEXIT_H
 #define ATEXIT_H
+
 #include <def.h>
+
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
 
 #ifndef MAX_ATEXIT_FUNCS
 #define MAX_ATEXIT_FUNCS 128

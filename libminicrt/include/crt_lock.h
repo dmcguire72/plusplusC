@@ -5,6 +5,12 @@
 #define CRT_LOCK_H
 #include <def.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 #if defined(_WIN32)
 #include <windows.h>
 typedef SRWLOCK crt_lock_t;

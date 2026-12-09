@@ -5,6 +5,12 @@
 #ifndef DEF_H
 #define DEF_H
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 #if defined(__linux__) || defined(__FreeBSD__)
     #define XXC_RAWSYS 1
 #endif

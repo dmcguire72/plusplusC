@@ -7,6 +7,12 @@
 
 #include <def.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 typedef enum {
     ATOMIC_RELAXED = 0,
     ATOMIC_CONSUME = 1,

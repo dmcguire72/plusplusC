@@ -9,6 +9,7 @@ APP               ?= uefi-demo
 ADDITIONAL_CFLAGS ?=
 GEMRUSH_KIOSK     ?= 0
 NET               ?= $(if $(filter uefi-socket,$(APP)),1,0)
+DEVEL             ?= 1
 
 THINLTO       ?= 0
 THINLTO_JOBS  ?= 0
@@ -49,6 +50,10 @@ CFLAGS = --target=x86_64-unknown-windows -std=gnu2x $(CONFIG_CFLAGS) \
          -Ilibminicrt/include -Ilibxxc/include -Iplatform -Iplatform/uefi \
          -Iexamples -Iexamples/uefi \
          -Wall -Wno-unused-function $(ADDITIONAL_CFLAGS)
+
+ifeq ($(DEVEL),1)
+CFLAGS += -DXXC_DEVEL=1
+endif
 
 ifeq ($(THINLTO),1)
 CFLAGS += -flto=thin

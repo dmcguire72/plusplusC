@@ -3,6 +3,12 @@
 
 #include <def.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 #if defined(__FreeBSD__)
 #define SIGHUP    1
 #define SIGINT    2

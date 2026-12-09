@@ -8,6 +8,12 @@
 #include <def.h>
 #include <crt_lock.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

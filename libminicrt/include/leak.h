@@ -7,6 +7,12 @@
 
 #include <def.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 #if defined(XXC_LEAK_TRACE) && defined(__UEFI__)
 #error "XXC_LEAK_TRACE is not supported on UEFI"
 #endif

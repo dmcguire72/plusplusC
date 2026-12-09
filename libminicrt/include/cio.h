@@ -9,6 +9,12 @@
 #include <dstr.h>
 #include <parr.h>
 
+#if (!defined(_MSC_VER) || defined(__clang__))
+#ifndef XXC_DEVEL
+#pragma GCC system_header
+#endif
+#endif
+
 #define SIOOUT 0
 #define SIOERR 1
 
