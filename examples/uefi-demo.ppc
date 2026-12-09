@@ -152,5 +152,6 @@ int program(parr_t csArgs)
     for (size_t i = 0; i < scene.len; i++) REMOVE(scene.data[i]);
     parr_free(&scene);
 
+    __uefi_halt(0);
     return 0;
 }
