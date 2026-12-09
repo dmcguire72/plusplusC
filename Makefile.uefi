@@ -81,7 +81,7 @@ ifeq ($(ARCH),x86_64)
 QEMU_DEVICES ?= -device virtio-rng-pci
 else
 
-QEMU_DEVICES ?= -device virtio-rng-pci -device virtio-gpu-pci -device qemu-xhci -device usb-kbd
+QEMU_DEVICES ?= -device virtio-rng-pci -device ramfb -device qemu-xhci -device usb-kbd
 endif
 QEMU_NET     ?= -device virtio-net-pci,netdev=n0 -netdev user,id=n0
 
