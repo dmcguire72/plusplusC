@@ -54,6 +54,10 @@ XXC_NORETURN static EFI_STATUS efi_main_impl()
     int ret = program(args);
     parr_free(&args);
 
+#ifdef _DEBUG
+    __uefi_null_guard_disable();
+#endif
+
     exit(ret);
     __NORETURN__ // GCOV_EXCL_LINE
 }
