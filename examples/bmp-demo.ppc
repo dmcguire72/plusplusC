@@ -3,6 +3,7 @@
 #include <def.h>
 
 #if defined(__UEFI__)
+#include "sys_uefi.h"
 #include "extra/uefi/display.pph"
 #elif defined(_WIN32)
 #include "extra/win32/display.pph"
@@ -57,6 +58,11 @@ int program(parr_t csArgs)
 
     bool ok = draw_scene(disp);
     REMOVE(udisp);
+    if (ok) {
+        __uefi_halt(0);
+    } else {
+        __uefi_halt(1);
+    }
     return ok ? 0 : 1;
 }
 
