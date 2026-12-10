@@ -34,7 +34,18 @@ while args:
     else:
         EFI = a
 
-PAIRS = [
+def pe_machine(path):
+    try:
+        with open(path, "rb") as f:
+            hdr = f.read(0x200)
+        off = int.from_bytes(hdr[0x3C:0x40], "little")
+        return int.from_bytes(hdr[off + 4:off + 6], "little")
+    except Exception:
+        return 0
+
+IA32 = pe_machine(EFI) == 0x14C  # IMAGE_FILE_MACHINE_I386
+
+PAIRS_X64 = [
     ("/usr/share/OVMF/OVMF_CODE_4M.fd",          "/usr/share/OVMF/OVMF_VARS_4M.fd"),      # Debian/Ubuntu 4M
     ("/usr/share/OVMF/OVMF_CODE.fd",             "/usr/share/OVMF/OVMF_VARS.fd"),         # Debian/Ubuntu
     ("/usr/share/edk2/x64/OVMF_CODE.4m.fd",      "/usr/share/edk2/x64/OVMF_VARS.4m.fd"),  # Arch
@@ -42,6 +53,13 @@ PAIRS = [
     ("/usr/share/edk2/ovmf/OVMF_CODE.fd",        "/usr/share/edk2/ovmf/OVMF_VARS.fd"),    # Fedora
     ("/usr/share/edk2-ovmf/x64/OVMF_CODE.fd",    "/usr/share/edk2-ovmf/x64/OVMF_VARS.fd"),# Gentoo/others
 ]
+PAIRS_IA32 = [
+    ("/usr/share/OVMF/OVMF32_CODE_4M.fd",        "/usr/share/OVMF/OVMF32_VARS_4M.fd"),    # Debian/Ubuntu (ovmf-ia32)
+    ("/usr/share/edk2/ia32/OVMF_CODE.4m.fd",     "/usr/share/edk2/ia32/OVMF_VARS.4m.fd"), # Arch (edk2-ovmf)
+    ("/usr/share/edk2/ia32/OVMF_CODE.fd",        "/usr/share/edk2/ia32/OVMF_VARS.fd"),    # Arch (older)
+    ("/usr/share/edk2/ovmf-ia32/OVMF_CODE.fd",   "/usr/share/edk2/ovmf-ia32/OVMF_VARS.fd"), # Fedora
+]
+PAIRS = PAIRS_IA32 if IA32 else PAIRS_X64
 if not (CODE and VARS):
     for c, v in PAIRS:
         if os.path.exists(c) and os.path.exists(v):
@@ -109,12 +127,12 @@ threading.Thread(target=udp_peer, daemon=True).start()
 work = tempfile.mkdtemp(prefix="nettest-")
 esp = os.path.join(work, "esp", "EFI", "BOOT")
 os.makedirs(esp)
-shutil.copy(EFI, os.path.join(esp, "BOOTX64.EFI"))
+shutil.copy(EFI, os.path.join(esp, "BOOTIA32.EFI" if IA32 else "BOOTX64.EFI"))
 vars_copy = os.path.join(work, "vars.fd")
 shutil.copy(VARS, vars_copy)
 
 cmd = [
-    "qemu-system-x86_64", "-machine", "q35", "-m", "256", "-nographic", "-no-reboot",
+    "qemu-system-i386" if IA32 else "qemu-system-x86_64", "-machine", "q35", "-m", "256", "-nographic", "-no-reboot",
     "-drive", f"if=pflash,format=raw,readonly=on,file={CODE}",
     "-drive", f"if=pflash,format=raw,file={vars_copy}",
     "-drive", f"file=fat:rw:{os.path.join(work, 'esp')},format=raw",

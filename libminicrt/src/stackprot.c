@@ -16,7 +16,7 @@ XXC_NORETURN XXC_USED XXC_NO_SSP void __stack_chk_fail(void)
     _exit(134);
 }
 
-#if defined(__i386__) && !defined(_WIN32)
+#if defined(__i386__) && !defined(_WIN32) && !defined(__UEFI__)
 
 XXC_NORETURN XXC_USED XXC_NO_SSP __attribute__((visibility("hidden"))) void __stack_chk_fail_local(void)
 {

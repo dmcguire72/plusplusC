@@ -2,7 +2,7 @@
 // Copyright 2026 Daniel McGuire
 // Licensed under the MIT License
 
-#if (defined(__i386__) || defined(_M_IX86)) && defined(_WIN32) && (defined(__clang__) || defined(__GNUC__))
+#if (defined(__i386__) || defined(_M_IX86)) && (defined(_WIN32) || defined(__UEFI__)) && (defined(__clang__) || defined(__GNUC__))
 
 #include <def.h>
 

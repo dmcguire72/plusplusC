@@ -196,6 +196,10 @@ static void test_other_classes(void)
     "xorps %%xmm14, %%xmm14\n xorps %%xmm15, %%xmm15\n" \
     ::: "rbx", "rsi", "rdi", "r12", "r13", "r14", "r15", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", \
         "xmm12", "xmm13", "xmm14", "xmm15", "memory")
+#elif defined(__i386__)
+#define SCRUB_CALLEE_SAVED() __asm__ volatile( \
+    "xor %%ebx, %%ebx\n xor %%esi, %%esi\n xor %%edi, %%edi\n" \
+    ::: "ebx", "esi", "edi", "memory")
 #elif defined(__aarch64__)
 #define SCRUB_CALLEE_SAVED() __asm__ volatile( \
     "mov x19, xzr\n mov x20, xzr\n mov x21, xzr\n mov x22, xzr\n mov x23, xzr\n" \

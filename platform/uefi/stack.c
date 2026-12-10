@@ -67,6 +67,42 @@ __asm__(
     "    retq\n"
 );
 
+#elif defined(__i386__)
+
+__asm__(
+    ".text\n"
+    ".globl ___uefi_call_on_stack\n"
+    ".def ___uefi_call_on_stack; .scl 2; .type 32; .endef\n"
+    ".globl ___uefi_stack_unwind\n"
+    ".def ___uefi_stack_unwind; .scl 2; .type 32; .endef\n"
+    "___uefi_call_on_stack:\n"
+    "    pushl %ebp\n"
+    "    pushl %ebx\n"
+    "    pushl %esi\n"
+    "    pushl %edi\n"
+    "    movl  20(%esp), %eax\n"
+    "    movl  24(%esp), %ecx\n"
+    "    movl  28(%esp), %edx\n"
+    "    movl  32(%esp), %esi\n"
+    "    movl  %esp, (%esi)\n"
+    "    movl  %edx, %esp\n"
+    "    andl  $0xfffffff0, %esp\n"
+    "    subl  $12, %esp\n"
+    "    pushl %ecx\n"
+    "    calll *%eax\n"
+    "    movl  (%esi), %esp\n"
+    "    jmp   1f\n"
+    "___uefi_stack_unwind:\n"
+    "    movl  8(%esp), %eax\n"
+    "    movl  4(%esp), %esp\n"
+    "1:\n"
+    "    popl  %edi\n"
+    "    popl  %esi\n"
+    "    popl  %ebx\n"
+    "    popl  %ebp\n"
+    "    retl\n"
+);
+
 #elif defined(__aarch64__)
 
 __asm__(

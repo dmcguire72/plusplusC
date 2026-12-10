@@ -18,7 +18,10 @@ bool display_init(UefiDisplay *d)
         info->PixelFormat != PixelRGBReserved8BitPerColor)
         return false;
 
-    d->fb          = (volatile u32 *)gop->Mode->FrameBufferBase;
+    if (gop->Mode->FrameBufferBase > (u64)UINTPTR_MAX - gop->Mode->FrameBufferSize)
+        return false;
+
+    d->fb          = (volatile u32 *)(uintptr_t)gop->Mode->FrameBufferBase;
     d->base.width  = info->HorizontalResolution;
     d->base.height = info->VerticalResolution;
     d->stride      = info->PixelsPerScanLine;

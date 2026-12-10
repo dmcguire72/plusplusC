@@ -591,7 +591,11 @@ static void sec_firmware(void)
     ROW("UEFI specification", "%s   (system table revision 0x%08x)\n", revstr(ST->Hdr.Revision), (unsigned)ST->Hdr.Revision);
     ROW("Boot Services revision", "%s\n", revstr(BS->Hdr.Revision));
     ROW("Runtime Services revision", "%s\n", revstr(RT->Hdr.Revision));
+#if defined(__i386__)
+    ROW("Architecture of this image", "i386 (PE32 / EFI application)\n");
+#else
     ROW("Architecture of this image", "x86_64 (PE32+ / EFI application)\n");
+#endif
     ROW("Configuration tables", "%u\n", (unsigned)ST->NumberOfTableEntries);
     ROW("Handles in database", "%u\n", (unsigned)g_census_handles);
     ROW("Console handles", "in=%p out=%p err=%p\n", ST->ConsoleInHandle, ST->ConsoleOutHandle, ST->StandardErrorHandle);
@@ -759,10 +763,12 @@ static void sec_cpu(void)
     }
     ROW("Invariant TSC", "%s\n", yn((x7[3] >> 8) & 1));
 
-    u64 cr0, cr3, cr4, efer_lo = 0;
+    uintptr_t cr0, cr3, cr4;
+    u64 efer_lo = 0;
     __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
     __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
     __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
+    if (sizeof(void *) == 8 || (x1[3] & ((1u << 29) | (1u << 20))))
     {
         u32 lo, hi;
         __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xC0000080u));

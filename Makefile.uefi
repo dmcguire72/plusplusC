@@ -3,14 +3,17 @@
 
 #   make -f Makefile.uefi                    # x86_64
 #   make -f Makefile.uefi ARCH=aarch64       # aarch64
+#   make -f Makefile.uefi ARCH=i386          # x86 (IA32)
 
 ARCH ?= x86_64
 ifneq ($(filter $(ARCH),x86_64 x64 amd64 X64),)
   override ARCH := x86_64
 else ifneq ($(filter $(ARCH),aarch64 arm64 AA64 aa64),)
   override ARCH := aarch64
+else ifneq ($(filter $(ARCH),i386 i486 i586 i686 x86 ia32 IA32),)
+  override ARCH := i386
 else
-  $(error ARCH=$(ARCH) is not supported, use x86_64 or aarch64)
+  $(error ARCH=$(ARCH) is not supported, use x86_64, aarch64 or i386)
 endif
 
 ifeq ($(ARCH),x86_64)
@@ -22,6 +25,15 @@ ifeq ($(ARCH),x86_64)
   QEMU_BIN    ?= qemu-system-x86_64
   QEMU_MACHINE ?= -machine q35 -vga std
   FW_HINT      = apt install ovmf
+else ifeq ($(ARCH),i386)
+  EFI_TARGET   = i686-unknown-windows
+  EFI_MACHINE  = x86
+  ARCH_CFLAGS  = -march=i686
+  BOOT_EFI     = BOOTIA32.EFI
+  OUT         ?= out/i386
+  QEMU_BIN    ?= qemu-system-i386
+  QEMU_MACHINE ?= -machine q35 -vga std
+  FW_HINT      = apt install ovmf-ia32
 else
   EFI_TARGET   = aarch64-unknown-windows
   EFI_MACHINE  = arm64
@@ -67,6 +79,15 @@ OVMF_VARS  ?= $(firstword $(wildcard \
                 $(OVMF)/OVMF_VARS_4M.fd $(OVMF)/OVMF_VARS.fd \
                 /usr/share/edk2/x64/OVMF_VARS.4m.fd /usr/share/edk2/x64/OVMF_VARS.fd \
                 /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/qemu/OVMF_VARS.fd))
+else ifeq ($(ARCH),i386)
+OVMF_CODE  ?= $(firstword $(wildcard \
+                $(OVMF)/OVMF32_CODE_4M.fd $(OVMF)/OVMF32_CODE.fd \
+                /usr/share/edk2/ia32/OVMF_CODE.4m.fd /usr/share/edk2/ia32/OVMF_CODE.fd \
+                /usr/share/edk2/ovmf-ia32/OVMF_CODE.fd))
+OVMF_VARS  ?= $(firstword $(wildcard \
+                $(OVMF)/OVMF32_VARS_4M.fd $(OVMF)/OVMF32_VARS.fd \
+                /usr/share/edk2/ia32/OVMF_VARS.4m.fd /usr/share/edk2/ia32/OVMF_VARS.fd \
+                /usr/share/edk2/ovmf-ia32/OVMF_VARS.fd))
 else
 
 OVMF_CODE  ?= $(firstword $(wildcard \
@@ -77,7 +98,7 @@ OVMF_VARS  ?= $(firstword $(wildcard \
                 /usr/share/edk2/aarch64/QEMU_VARS.fd /usr/share/edk2/aarch64/vars-template-pflash.raw))
 endif
 QEMU_FLAGS   ?=
-ifeq ($(ARCH),x86_64)
+ifneq ($(filter $(ARCH),x86_64 i386),)
 QEMU_DEVICES ?= -device virtio-rng-pci
 else
 
@@ -122,6 +143,10 @@ CRT_SRCS  = str mem dstr iarr parr map alloc atexit format cio clock path \
             stackprot chkstk sock thread
 XXC_SRCS  = class stream FileStream FSPath MemoryStream Map argparse app
 PLAT_SRCS = crt0 console fs clock fbcache sys net smp thread nullguard stack
+
+ifeq ($(ARCH),i386)
+CRT_SRCS += i64math
+endif
 
 CRT_OBJS = $(addprefix $(OUT)/crt_,$(CRT_SRCS:=.o)) \
            $(addprefix $(OUT)/xxc_,$(XXC_SRCS:=.o)) \
