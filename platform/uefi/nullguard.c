@@ -469,6 +469,7 @@ NG_STATUS __uefi_null_guard_on_end_of_dxe(void)
     if ((NULL_GUARD_PROPERTY_MASK &
          NULL_DETECTION_DISABLE_AFTER_END_OF_DXE) == 0)
         return NG_STATUS_NOT_ENABLED_BY_MASK;
+    return __uefi_null_guard_disable();
 }
 
 bool __uefi_null_guard_is_null_page_fault(u64 cr2, u64 pageFaultErrorCode)
