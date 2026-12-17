@@ -33,7 +33,7 @@ else ifeq ($(ARCH),i386)
   OUT         ?= out/i386
   QEMU_BIN    ?= qemu-system-i386
   QEMU_MACHINE ?= -machine q35 -vga std
-  FW_HINT      = apt install ovmf-ia32
+  FW_HINT      = ./scripts/ubuntu/get_ovmf-ia32.sh
 else
   EFI_TARGET   = aarch64-unknown-windows
   EFI_MACHINE  = arm64
